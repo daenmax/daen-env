@@ -1,0 +1,5 @@
+DaenEnv/bin/
+DaenEnv/obj/
+build/
+.vs/
+.idea/
