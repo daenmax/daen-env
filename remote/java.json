@@ -1,0 +1,119 @@
+{
+  "java": [
+    {
+      "name": "OpenJDK JDK",
+      "downloads": [
+        {
+          "version": "27.0.1.1",
+          "url": "https://download.java.net/java/GA/jdk27.0.1.1/c3a705caf5044be8aa0b09e62be69b20/4/GPL/openjdk-27.0.1.1_windows-x64_bin.zip"
+        },
+        {
+          "version": "26.0.2.1",
+          "url": "https://download.java.net/java/GA/jdk26.0.2.1/3b8e6c7ec6274148a7aa15e7e7dfb53c/1/GPL/openjdk-26.0.2.1_windows-x64_bin.zip"
+        },
+        {
+          "version": "25.0.2",
+          "url": "https://download.java.net/java/GA/jdk25.0.2/b1e0dfa218384cb9959bdcb897162d4e/10/GPL/openjdk-25.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "24.0.2",
+          "url": "https://download.java.net/java/GA/jdk24.0.2/fdc5d0102fe0414db21410ad5834341f/12/GPL/openjdk-24.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "23.0.2",
+          "url": "https://download.java.net/java/GA/jdk23.0.2/6da2a6609d6e406f85c491fcb119101b/7/GPL/openjdk-23.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "22.0.2",
+          "url": "https://download.java.net/java/GA/jdk22.0.2/c9ecb94cd31b495da20a27d4581645e8/9/GPL/openjdk-22.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "21.0.2",
+          "url": "https://download.java.net/java/GA/jdk21.0.2/f2283984656d49d69e91c558476027ac/13/GPL/openjdk-21.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "17.0.2",
+          "url": "https://download.java.net/java/GA/jdk17.0.2/dfd4a8d0985749f896bed50d7138ee7f/8/GPL/openjdk-17.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "11.0.2",
+          "url": "https://download.java.net/java/GA/jdk11/9/GPL/openjdk-11.0.2_windows-x64_bin.zip"
+        }
+      ]
+    },
+    {
+      "name": "Oracle JDK",
+      "downloads": [
+        {
+          "version": "27.0.1.0.3",
+          "url": "https://download.oracle.com/java/27/archive/jdk-27.0.1.0.3_windows-x64_bin.zip"
+        },
+        {
+          "version": "26.0.2.1",
+          "url": "https://download.oracle.com/java/26/archive/jdk-26.0.2.1_windows-x64_bin.zip"
+        },
+        {
+          "version": "25.0.5.0.3",
+          "url": "https://download.oracle.com/java/25/archive/jdk-25.0.5.0.3_windows-x64_bin.zip"
+        },
+        {
+          "version": "24.0.2",
+          "url": "https://download.oracle.com/java/24/archive/jdk-24.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "23.0.2",
+          "url": "https://download.oracle.com/java/23/archive/jdk-23.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "22.0.2",
+          "url": "https://download.oracle.com/java/22/archive/jdk-22.0.2_windows-x64_bin.zip"
+        },
+        {
+          "version": "21.0.13.0.3",
+          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-21.0.13.0.3_windows-x64_bin.zip"
+        },
+        {
+          "version": "17.0.21.0.3",
+          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-17.0.21.0.3_windows-x64_bin.zip"
+        },
+        {
+          "version": "11.0.33.0.3",
+          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-11.0.33.0.3_windows-x64_bin.zip"
+        },
+        {
+          "version": "8u511",
+          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-8u511-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "name": "Azul Zulu",
+      "downloads": [
+        {
+          "version": "27.0.1.1",
+          "url": "https://cdn.azul.com/zulu/bin/zulu27.30.201-ca-jdk27.0.1.1-win_x64.zip"
+        },
+        {
+          "version": "25.0.5.1",
+          "url": "https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip"
+        },
+        {
+          "version": "21.0.13.1",
+          "url": "https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jdk21.0.13.1-win_x64.zip"
+        },
+        {
+          "version": "17.0.21.1",
+          "url": "https://cdn.azul.com/zulu/bin/zulu17.70.201-ca-jdk17.0.21.1-win_x64.zip"
+        },
+        {
+          "version": "11.0.33.1",
+          "url": "https://cdn.azul.com/zulu/bin/zulu11.92.201-ca-jdk11.0.33.1-win_x64.zip"
+        },
+        {
+          "version": "8.0.51",
+          "url": "https://cdn.azul.com/zulu/bin/zulu8.98.0.201-ca-jdk8.0.514-win_x64.zip"
+        }
+      ]
+    }
+  ]
+}
