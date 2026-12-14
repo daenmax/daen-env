@@ -70,19 +70,19 @@
         },
         {
           "version": "21.0.13.0.3",
-          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-21.0.13.0.3_windows-x64_bin.zip"
+          "url": "https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-21.0.13.0.3_windows-x64_bin.zip"
         },
         {
           "version": "17.0.21.0.3",
-          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-17.0.21.0.3_windows-x64_bin.zip"
+          "url": "https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-17.0.21.0.3_windows-x64_bin.zip"
         },
         {
           "version": "11.0.33.0.3",
-          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-11.0.33.0.3_windows-x64_bin.zip"
+          "url": "https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-11.0.33.0.3_windows-x64_bin.zip"
         },
         {
           "version": "8u511",
-          "url": "https://gh-proxy.org/https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-8u511-windows-x64.zip"
+          "url": "https://github.com/daenmax/OracleJDK-backup/releases/download/zip/jdk-8u511-windows-x64.zip"
         }
       ]
     },
