@@ -1,0 +1,10 @@
+{
+  "MySQL": {
+    "26.10.0": "https://downloads.mysql.com/archives/get/p/23/file/mysql-26.10.0-winx64.zip",
+    "9.7.4": "https://downloads.mysql.com/archives/get/p/23/file/mysql-9.7.4-winx64.zip",
+    "8.4.13": "https://downloads.mysql.com/archives/get/p/23/file/mysql-8.4.13-winx64.zip",
+    "5.7.44": "https://downloads.mysql.com/archives/get/p/23/file/mysql-5.7.44-winx64.zip"
+  },
+  "PostgreSQL": {},
+  "Redis": {}
+}
