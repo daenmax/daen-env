@@ -93,6 +93,9 @@ public sealed class AppSettings
     /// <summary>退出软件时是否保留正在运行的服务（如 MySQL），默认保留</summary>
     public bool KeepServicesRunningOnExit { get; set; } = true;
 
+    /// <summary>下载完成后自动执行安装（Java / MySQL / PostgreSQL / Redis），默认开启</summary>
+    public bool AutoInstallAfterDownload { get; set; } = true;
+
     public const int DefaultMaxConcurrentDownloads = 3;
     public const int MinConcurrentDownloads = 1;
     public const int MaxConcurrentDownloadsLimit = 10;
@@ -121,6 +124,12 @@ public sealed class AppSettings
     /// </summary>
     public string MySqlInstallDir { get; set; } = "";
 
+    /// <summary>PostgreSQL 安装根目录（留空 = 默认 exe 同级 Extensions\PostgreSQL）</summary>
+    public string PostgreSqlInstallDir { get; set; } = "";
+
+    /// <summary>Redis 安装根目录（留空 = 默认 exe 同级 Extensions\Redis）</summary>
+    public string RedisInstallDir { get; set; } = "";
+
     // ===== 窗口状态 =====
 
     public double WindowWidth { get; set; } = DefaultWindowWidth;
@@ -130,8 +139,8 @@ public sealed class AppSettings
     public double SettingsWindowWidth { get; set; } = DefaultSettingsWindowWidth;
     public double SettingsWindowHeight { get; set; } = DefaultSettingsWindowHeight;
 
-    public const double DefaultWindowWidth = 1000;
-    public const double DefaultWindowHeight = 680;
+    public const double DefaultWindowWidth = 1060;
+    public const double DefaultWindowHeight = 720;
     public const double MinWindowWidth = 800;
     public const double MinWindowHeight = 560;
     public const double DefaultSettingsWindowWidth = 860;

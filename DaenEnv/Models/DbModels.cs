@@ -77,6 +77,9 @@ public sealed class InstalledMySql
     /// <summary>数据目录</summary>
     public string DataDir { get; set; } = "";
 
+    /// <summary>监听地址（my.ini bind-address）</summary>
+    public string Bind { get; set; } = "";
+
     /// <summary>配置文件 my.ini 路径</summary>
     public string ConfigPath { get; set; } = "";
 
@@ -129,6 +132,150 @@ public sealed class MySqlUserGrants
 
     /// <summary>按数据库授予权限的数据库名集合</summary>
     public HashSet<string> Databases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>一个可下载的 PostgreSQL 版本（由 db.json 解析得到）</summary>
+public sealed class PostgreSqlDownload
+{
+    public string Version { get; set; } = "";
+    public string Url { get; set; } = "";
+
+    public string FileName
+    {
+        get
+        {
+            try { return Path.GetFileName(new Uri(Url).AbsolutePath); }
+            catch { return ""; }
+        }
+    }
+}
+
+/// <summary>本地扫描到的已安装 PostgreSQL 实例</summary>
+public sealed class InstalledPostgreSql
+{
+    public string Version { get; set; } = "";
+    public string InstallPath { get; set; } = "";
+    public int Port { get; set; } = PostgreSqlDefaults.DefaultPort;
+    public bool IsRunning { get; set; }
+    public bool IsInitialized { get; set; }
+    public string InstalledAt { get; set; } = "";
+    public string Password { get; set; } = PostgreSqlDefaults.DefaultPassword;
+    public string Charset { get; set; } = PostgreSqlDefaults.DefaultCharset;
+    /// <summary>监听地址（postgresql.conf listen_addresses）</summary>
+    public string Bind { get; set; } = "";
+    public string DataDir { get; set; } = "";
+    public string ConfigPath { get; set; } = "";
+    public string LogPath { get; set; } = "";
+    public string Source { get; set; } = "";
+}
+
+/// <summary>PostgreSQL 数据库信息（数据库管理列表）</summary>
+public sealed class PostgreSqlDatabaseInfo
+{
+    public string Name { get; set; } = "";
+    public string Encoding { get; set; } = "";
+    public string Owner { get; set; } = "";
+}
+
+/// <summary>PostgreSQL 角色权限级别</summary>
+public enum PostgreSqlRolePrivilege
+{
+    /// <summary>普通用户</summary>
+    Normal,
+    /// <summary>可创建数据库（CREATEDB）</summary>
+    CreateDb,
+    /// <summary>超级用户（SUPERUSER）</summary>
+    Superuser
+}
+
+/// <summary>PostgreSQL 用户/角色信息（用户管理列表）</summary>
+public sealed class PostgreSqlUserInfo
+{
+    public string User { get; set; } = "";
+    public bool IsSuperuser { get; set; }
+    public bool CanCreateDb { get; set; }
+    public bool CanLogin { get; set; }
+    public string DisplayName => User;
+}
+
+/// <summary>PostgreSQL 实例元数据（保存在 data/config/postgresql.json）</summary>
+public sealed class PostgreSqlInstanceMeta
+{
+    public string Password { get; set; } = PostgreSqlDefaults.DefaultPassword;
+    public string InstalledAt { get; set; } = "";
+    /// <summary>本软件创建/修改过的用户密码（键为小写用户名），用于列表展示</summary>
+    public Dictionary<string, string> UserPasswords { get; set; } = new();
+}
+
+/// <summary>一个可下载的 Redis 版本（由 db.json 解析得到）</summary>
+public sealed class RedisDownload
+{
+    public string Version { get; set; } = "";
+    public string Url { get; set; } = "";
+
+    public string FileName
+    {
+        get
+        {
+            try { return Path.GetFileName(new Uri(Url).AbsolutePath); }
+            catch { return ""; }
+        }
+    }
+}
+
+/// <summary>本地扫描到的已安装 Redis 实例</summary>
+public sealed class InstalledRedis
+{
+    public string Version { get; set; } = "";
+    public string InstallPath { get; set; } = "";
+    public int Port { get; set; } = RedisDefaults.DefaultPort;
+    public string Bind { get; set; } = RedisDefaults.DefaultBind;
+    public bool IsRunning { get; set; }
+    public string InstalledAt { get; set; } = "";
+    public string Password { get; set; } = "";
+    public string DataDir { get; set; } = "";
+    public string ConfigPath { get; set; } = "";
+    public string LogPath { get; set; } = "";
+    public string Source { get; set; } = "";
+}
+
+/// <summary>PostgreSQL 模块常量</summary>
+public static class PostgreSqlDefaults
+{
+    public const int DefaultPort = 5432;
+    public const int MinPort = 1;
+    public const int MaxPort = 65535;
+    public const string DefaultPassword = "postgres";
+    public const string DefaultCharset = "UTF8";
+    public const string SuperUser = "postgres";
+    public const string DefaultDatabase = "postgres";
+    public const string DataDirName = "data";
+    public const string PgCtlExeName = "pg_ctl.exe";
+    public const string InitDbExeName = "initdb.exe";
+    public const string PostgresExeName = "postgres.exe";
+    public const string PsqlExeName = "psql.exe";
+    public const string BinDirName = "bin";
+    public const string ConfigFileName = "postgresql.conf";
+    public const string LogFileName = "postgresql.log";
+    public const string PidFileName = "postmaster.pid";
+    public const string PgVersionFileName = "PG_VERSION";
+    public const string WebsiteUrl = "https://www.postgresql.org/";
+}
+
+/// <summary>Redis 模块常量</summary>
+public static class RedisDefaults
+{
+    public const int DefaultPort = 6379;
+    public const int MinPort = 1;
+    public const int MaxPort = 65535;
+    public const string DefaultBind = "127.0.0.1";
+    public const string ConfigFileName = "redis.conf";
+    public const string DataDirName = "data";
+    public const string LogFileName = "redis.log";
+    public const string PidFileName = "redis.pid";
+    public const string ServerExeName = "redis-server.exe";
+    public const string CliExeName = "redis-cli.exe";
+    public const string WebsiteUrl = "https://redis.io/";
 }
 
 /// <summary>MySQL 模块常量：集中管理默认值，避免硬编码散落</summary>

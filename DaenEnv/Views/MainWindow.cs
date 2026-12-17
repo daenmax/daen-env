@@ -42,6 +42,8 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, NavigationViewItem> _leafParentGroups = new();
     private readonly Dictionary<string, JavaPage> _javaPages = new();
     private MySqlPage? _mySqlPage;
+    private PostgreSqlPage? _postgreSqlPage;
+    private RedisPage? _redisPage;
     private DispatcherQueueTimer? _pulseTimer;
     private bool _pulseOn;
     private bool _closeDialogShowing;
@@ -82,6 +84,10 @@ public sealed class MainWindow : Window
                 GetOrCreateJavaPage(CurrentPageTag["java:".Length..])?.RefreshInstalled();
             else if (CurrentPageTag == "mysql")
                 _mySqlPage?.RefreshNow();
+            else if (CurrentPageTag == "postgresql")
+                _postgreSqlPage?.RefreshNow();
+            else if (CurrentPageTag == "redis")
+                _redisPage?.RefreshNow();
         };
         _rootGrid.SizeChanged += (_, args) =>
         {
@@ -254,8 +260,8 @@ public sealed class MainWindow : Window
             new("Menu.Database", false, IconHelper.IconDatabaseResource, new List<MenuLeaf>
             {
                 new("Page.MySQL", "mysql", null, IconHelper.IconMySqlResource),
-                new("Page.PostgreSQL", "placeholder:Page.PostgreSQL", null, IconHelper.IconPostgreSqlResource),
-                new("Page.Redis", "placeholder:Page.Redis", null, IconHelper.IconRedisResource)
+                new("Page.PostgreSQL", "postgresql", null, IconHelper.IconPostgreSqlResource),
+                new("Page.Redis", "redis", null, IconHelper.IconRedisResource)
             }),
             new("Menu.FileServer", false, IconHelper.IconFileServerResource, new List<MenuLeaf>
             {
@@ -386,6 +392,18 @@ public sealed class MainWindow : Window
             _mySqlPage.RefreshNow();
             _contentHost.Children.Add(_mySqlPage);
         }
+        else if (pageTag == "postgresql")
+        {
+            _postgreSqlPage ??= new PostgreSqlPage();
+            _postgreSqlPage.RefreshNow();
+            _contentHost.Children.Add(_postgreSqlPage);
+        }
+        else if (pageTag == "redis")
+        {
+            _redisPage ??= new RedisPage();
+            _redisPage.RefreshNow();
+            _contentHost.Children.Add(_redisPage);
+        }
         else
         {
             _contentHost.Children.Add(BuildPlaceholderPage(pageTag));
@@ -466,6 +484,18 @@ public sealed class MainWindow : Window
         _mySqlPage?.RefreshNow();
     }
 
+    /// <summary>刷新 PostgreSQL 页面（提权完成安装后）</summary>
+    public void RefreshPostgreSqlPage()
+    {
+        _postgreSqlPage?.RefreshNow();
+    }
+
+    /// <summary>刷新 Redis 页面（提权完成安装后）</summary>
+    public void RefreshRedisPage()
+    {
+        _redisPage?.RefreshNow();
+    }
+
     private async Task LoadTitleIconAsync()
     {
         var bitmap = await IconHelper.LoadEmbeddedBitmapAsync(IconHelper.LogoPngResource);
@@ -524,6 +554,14 @@ public sealed class MainWindow : Window
         if (CurrentPageTag == "mysql")
         {
             _mySqlPage?.RefreshLocalization();
+        }
+        else if (CurrentPageTag == "postgresql")
+        {
+            _postgreSqlPage?.RefreshLocalization();
+        }
+        else if (CurrentPageTag == "redis")
+        {
+            _redisPage?.RefreshLocalization();
         }
         else if (!CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
         {

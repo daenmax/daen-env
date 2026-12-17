@@ -30,6 +30,7 @@ public sealed class MySqlInstallDialog : ContentDialog
     private readonly Dictionary<string, RowControls> _rows = new();
     private readonly Dictionary<string, string> _installingStatus = new();
     private readonly Dictionary<string, string> _rowErrors = new();
+    private readonly HashSet<string> _autoInstallPending = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherQueueTimer _refreshTimer;
     private bool _closed;
 
@@ -346,6 +347,51 @@ public sealed class MySqlInstallDialog : ContentDialog
                 row.StatusText.Text = error;
             }
         }
+
+        TryAutoInstall();
+    }
+
+    /// <summary>设置开启“下载完成后自动安装”时，新下载完成的版本自动进入安装流程</summary>
+    private void TryAutoInstall()
+    {
+        if (_closed || _autoInstallPending.Count == 0) return;
+        if (!SettingsService.Instance.Settings.AutoInstallAfterDownload)
+        {
+            _autoInstallPending.Clear();
+            return;
+        }
+
+        var tasks = DownloadService.Instance.GetTasks();
+        foreach (var version in _autoInstallPending.ToList())
+        {
+            if (_installingStatus.ContainsKey(version) || !_rows.TryGetValue(version, out var row))
+                continue;
+
+            var download = row.Download;
+            var task = tasks.FirstOrDefault(t =>
+                t.Url.Equals(download.Url, StringComparison.OrdinalIgnoreCase) &&
+                t.Status != DownloadStatus.Removed);
+            if (task == null || task.IsActive || task.Status != DownloadStatus.Completed)
+                continue;
+
+            if (_rowErrors.ContainsKey(version))
+            {
+                _autoInstallPending.Remove(version);
+                continue;
+            }
+
+            var installed = MySqlService.Instance.ScanInstalled().Any(i =>
+                i.Version.Equals(version, StringComparison.OrdinalIgnoreCase));
+            if (installed)
+            {
+                _autoInstallPending.Remove(version);
+                continue;
+            }
+            if (!IsDownloaded(download, tasks)) continue;
+
+            _autoInstallPending.Remove(version);
+            _ = InstallAsync(download);
+        }
     }
 
     private async Task OnActionClickedAsync(MySqlDownload download)
@@ -379,6 +425,11 @@ public sealed class MySqlInstallDialog : ContentDialog
                 DownloadService.Instance.Remove(existing);
             }
         }
+
+        if (!forceRedownload && SettingsService.Instance.Settings.AutoInstallAfterDownload)
+            _autoInstallPending.Add(download.Version);
+        else
+            _autoInstallPending.Remove(download.Version);
 
         DownloadService.Instance.Enqueue(
             download.Url,

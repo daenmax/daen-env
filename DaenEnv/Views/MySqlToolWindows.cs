@@ -76,7 +76,6 @@ public sealed class MySqlCommonConfigWindow : ToolWindowBase
 
         var service = MySqlService.Instance;
         var form = new StackPanel { Spacing = 10 };
-        form.Children.Add(MySqlWindowHelpers.Hint(LocalizationService.Tr("MySql.Config.RestartHint")));
 
         var valueGetters = new Dictionary<string, Func<string>>();
 
@@ -121,6 +120,14 @@ public sealed class MySqlCommonConfigWindow : ToolWindowBase
             MySqlDefaults.DefaultMaxAllowedPacket, "4M", "16M", "32M", "64M", "128M", "256M", "512M", "1G");
         AddTextField("init_connect", "MySql.Config.InitConnect", MySqlDefaults.DefaultInitConnect);
 
+        // 监听地址 + IPv6
+        var bindEditor = BindEditor.Create(service.GetConfigValue(installed.InstallPath, "bind-address", "*"));
+        var bindStack = new StackPanel { Spacing = 4 };
+        bindStack.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("Db.Bind.Address")));
+        bindStack.Children.Add(bindEditor.Combo);
+        bindStack.Children.Add(bindEditor.Ipv6Check);
+        form.Children.Add(bindStack);
+
         _status = new TextBlock
         {
             FontSize = 12,
@@ -134,6 +141,11 @@ public sealed class MySqlCommonConfigWindow : ToolWindowBase
             try
             {
                 var values = valueGetters.ToDictionary(kv => kv.Key, kv => kv.Value());
+                var bindBase = bindEditor.GetBase();
+                var bindValue = BindAddressHelper.Compose(bindBase, bindEditor.Ipv6Enabled, ",");
+                if (bindEditor.Ipv6Enabled && !MySqlService.SupportsMultipleBindAddresses(installed.Version))
+                    bindValue = "::"; // MySQL 5.7 等旧版本仅支持单个 bind-address
+                values["bind-address"] = bindValue;
                 service.UpdateCommonConfig(_installed.InstallPath, values);
                 MySqlWindowHelpers.SetStatus(_status, LocalizationService.Tr("MySql.Config.Saved"), true);
                 _onChanged?.Invoke();
@@ -469,13 +481,16 @@ public sealed class MySqlRootPasswordWindow : ToolWindowBase
             saveButton.IsEnabled = false;
             try
             {
+                // 在 UI 线程先取出控件值，再交给后台线程，避免跨线程访问 UI 控件抛异常
+                var oldPassword = currentBox.Text;
+                var newPassword = newBox.Password;
                 await Task.Run(() => service.ChangeRootPasswordAsync(
-                    installed.InstallPath, currentBox.Text, newBox.Password));
+                    installed.InstallPath, oldPassword, newPassword));
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Success"), true);
-                currentBox.Text = newBox.Password;
+                currentBox.Text = newPassword;
                 newBox.Password = "";
                 confirmBox.Password = "";
-                installed.RootPassword = currentBox.Text;
+                installed.RootPassword = newPassword;
                 onChanged?.Invoke();
             }
             catch (Exception ex)

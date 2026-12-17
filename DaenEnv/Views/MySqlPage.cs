@@ -443,12 +443,12 @@ public sealed class MySqlPage : UserControl
         var uninstallHeaderButton = new Button
         {
             Content = LocalizationService.Tr("MySql.Action.Uninstall"),
+            Style = (Style)Application.Current.Resources["DangerActionButtonStyle"],
             VerticalAlignment = VerticalAlignment.Center,
-            MinWidth = 72,
             Margin = new Thickness(0, 0, 8, 0),
-            IsEnabled = !busyForThis
+            IsEnabled = !busyForThis && !isRunning
         };
-        uninstallHeaderButton.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 196, 43, 28));
+        ToolTipService.SetToolTip(uninstallHeaderButton, LocalizationService.Tr("Db.Uninstall.NeedStop"));
         uninstallHeaderButton.Click += (_, _) => _ = UninstallAsync(inst);
         Grid.SetColumn(uninstallHeaderButton, 1);
         headerGrid.Children.Add(uninstallHeaderButton);
@@ -476,15 +476,14 @@ public sealed class MySqlPage : UserControl
 
         AddField(fieldsGrid, 0, 0, LocalizationService.Tr("MySql.Detail.RunStatus"), statusText);
         AddField(fieldsGrid, 0, 1, LocalizationService.Tr("MySql.Detail.Port"), inst.Port.ToString());
-        AddField(fieldsGrid, 1, 0, LocalizationService.Tr("MySql.Detail.Source"), LocalizationService.Tr(inst.Source));
-        AddField(fieldsGrid, 1, 1, LocalizationService.Tr("MySql.Detail.InstallTime"), inst.InstalledAt);
-        AddField(fieldsGrid, 2, 0, LocalizationService.Tr("MySql.Detail.Charset"), inst.Charset);
-        AddField(fieldsGrid, 2, 1, LocalizationService.Tr("MySql.Detail.RootPassword"), inst.RootPassword, selectable: true);
+        AddField(fieldsGrid, 1, 0, LocalizationService.Tr("MySql.Detail.Charset"), inst.Charset);
+        AddField(fieldsGrid, 1, 1, LocalizationService.Tr("MySql.Detail.RootPassword"), inst.RootPassword, selectable: true);
+        AddField(fieldsGrid, 2, 0, LocalizationService.Tr("MySql.Detail.InstallTime"), inst.InstalledAt);
+        AddField(fieldsGrid, 2, 1, LocalizationService.Tr("MySql.Detail.ConnectionAccount"),
+            MySqlService.RootConnectionAccount);
         AddField(fieldsGrid, 3, 0, LocalizationService.Tr("MySql.Detail.DataDir"), inst.DataDir, selectable: true);
         AddField(fieldsGrid, 3, 1, LocalizationService.Tr("MySql.Detail.ConfigFile"), inst.ConfigPath, selectable: true);
-        AddField(fieldsGrid, 4, 0, LocalizationService.Tr("MySql.Detail.ConnectionAccount"),
-            MySqlService.RootConnectionAccount);
-        AddField(fieldsGrid, 4, 1, LocalizationService.Tr("MySql.Detail.Version"), inst.Version);
+        AddField(fieldsGrid, 4, 0, LocalizationService.Tr("Db.Detail.Bind"), inst.Bind, selectable: true, columnSpan: 2);
         AddField(fieldsGrid, 5, 0, LocalizationService.Tr("MySql.Detail.InstallDir"), inst.InstallPath,
             selectable: true, columnSpan: 2);
         detailCard.Child = fieldsGrid;

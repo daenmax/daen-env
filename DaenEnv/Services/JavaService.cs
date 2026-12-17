@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using DaenEnv.Models;
 
@@ -116,9 +117,67 @@ public sealed class JavaService
             v.Name.Equals(vendorName, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>厂商安装目录前缀（用于区分不同厂商的同版本 JDK）</summary>
+    public static string GetVendorDirectoryPrefix(string vendorName) => vendorName switch
+    {
+        "OpenJDK JDK" => "OpenJDK",
+        "Oracle JDK" => "OracleJDK",
+        "Azul Zulu" => "AzulZulu",
+        _ => new string(vendorName.Where(char.IsLetterOrDigit).ToArray())
+    };
+
+    /// <summary>安装后的版本目录名：如 OpenJDK27.0.1.1 / AzulZulu27.0.1.1</summary>
+    public static string GetInstallFolderName(string vendorName, string version) =>
+        GetVendorDirectoryPrefix(vendorName) + version;
+
+    private static bool HasJavaExecutable(string dir) =>
+        File.Exists(Path.Combine(dir, "bin", "java.exe"));
+
+    private static string FindInstalledDir(string vendorName, string version, string installDir)
+    {
+        // 新命名：<厂商前缀><版本号>，优先匹配
+        var expected = Path.Combine(installDir, GetInstallFolderName(vendorName, version));
+        if (HasJavaExecutable(expected)) return expected;
+
+        // 兼容旧版解压目录（如 jdk-27.0.1.1 / zulu27...），按厂商特征归属
+        try
+        {
+            foreach (var dir in Directory.GetDirectories(installDir))
+            {
+                if (!HasJavaExecutable(dir)) continue;
+                var name = Path.GetFileName(dir);
+                if (!name.Contains(version, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!IsVendorDirectoryMatch(vendorName, name, dir)) continue;
+                return dir;
+            }
+        }
+        catch { /* 忽略 */ }
+        return "";
+    }
+
+    private static bool IsVendorDirectoryMatch(string vendorName, string folderName, string dir)
+    {
+        var lower = folderName.ToLowerInvariant();
+        var prefix = GetVendorDirectoryPrefix(vendorName).ToLowerInvariant();
+        if (lower.StartsWith(prefix, StringComparison.Ordinal)) return true;
+
+        var implementor = ReadReleaseInfo(dir).Implementor.ToLowerInvariant();
+        if (lower.Contains("zulu") || lower.Contains("azul") || implementor.Contains("azul"))
+            return vendorName.Equals("Azul Zulu", StringComparison.OrdinalIgnoreCase);
+        if (lower.Contains("openjdk"))
+            return vendorName.Equals("OpenJDK JDK", StringComparison.OrdinalIgnoreCase);
+        if (lower.Contains("oracle"))
+            return vendorName.Equals("Oracle JDK", StringComparison.OrdinalIgnoreCase);
+
+        // 旧版 OpenJDK / Oracle JDK 的 zip 首层都是 jdk-<版本>，仅允许这两个厂商匹配
+        return vendorName.Equals("OpenJDK JDK", StringComparison.OrdinalIgnoreCase) ||
+               vendorName.Equals("Oracle JDK", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// 扫描安装目录，返回该厂商已安装的 JDK 列表（按 java.json 顺序）。
-    /// 判定：一级子目录、存在 bin\java.exe、目录名包含该版本号；只有 zip 未解压不算已安装。
+    /// 优先使用带厂商前缀的目录（如 OpenJDK27.0.1.1）；
+    /// 对旧版本解压目录做厂商归属判断，避免不同厂商同版本号互相显示。
     /// </summary>
     public List<InstalledJava> ScanInstalled(string vendorName, string installDir)
     {
@@ -130,35 +189,16 @@ public sealed class JavaService
         var javaHome = EnvService.GetJavaHome();
         var normalizedJavaHome = NormalizePathSafe(javaHome);
 
-        List<string> directories;
-        try
+        foreach (var matched in vendor.Downloads)
         {
-            directories = Directory.GetDirectories(installDir).ToList();
-        }
-        catch
-        {
-            return result;
-        }
+            var dir = FindInstalledDir(vendor.Name, matched.Version, installDir);
+            if (string.IsNullOrEmpty(dir)) continue;
 
-        // 每个版本只取匹配到的第一个目录；按版本号长度从长到短匹配，避免 27.0.1 匹配到 27.0.1.1
-        var versionsByLength = vendor.Downloads
-            .OrderByDescending(d => d.Version.Length)
-            .ToList();
-        var usedVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var dir in directories)
-        {
-            var folderName = Path.GetFileName(dir);
-            if (!File.Exists(Path.Combine(dir, "bin", "java.exe"))) continue;
-
-            var matched = versionsByLength.FirstOrDefault(d =>
-                !usedVersions.Contains(d.Version) &&
-                folderName.Contains(d.Version, StringComparison.OrdinalIgnoreCase));
-
-            if (matched == null) continue;
-
-            usedVersions.Add(matched.Version);
             var zipPath = Path.Combine(installDir, matched.FileName);
+            var release = ReadReleaseInfo(dir);
+            var installedAt = "";
+            try { installedAt = Directory.GetCreationTime(dir).ToString("yyyy-MM-dd HH:mm"); }
+            catch { /* 忽略 */ }
             result.Add(new InstalledJava
             {
                 Version = matched.Version,
@@ -166,17 +206,15 @@ public sealed class JavaService
                 InstallPath = dir,
                 ZipPath = File.Exists(zipPath) ? zipPath : "",
                 IsDefault = !string.IsNullOrEmpty(normalizedJavaHome) &&
-                            string.Equals(NormalizePathSafe(dir), normalizedJavaHome, StringComparison.OrdinalIgnoreCase)
+                            string.Equals(NormalizePathSafe(dir), normalizedJavaHome, StringComparison.OrdinalIgnoreCase),
+                JavaVersion = string.IsNullOrWhiteSpace(release.JavaVersion) ? matched.Version : release.JavaVersion,
+                Implementor = string.IsNullOrWhiteSpace(release.Implementor) ? vendor.Name : release.Implementor,
+                Platform = release.Platform,
+                InstalledAt = installedAt,
+                NetPropertiesPath = FindNetPropertiesPath(dir) ?? ""
             });
         }
 
-        // 按 java.json 中版本顺序排序
-        result = result
-            .OrderBy(i => vendor.Downloads.FindIndex(d =>
-                d.Version.Equals(i.Version, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
-
-        // 若没有任何目录匹配 JAVA_HOME，则不做默认标记（用户自装 JDK 不在此管理范围）
         return result;
     }
 
@@ -188,72 +226,77 @@ public sealed class JavaService
     }
 
     /// <summary>
-    /// 从 temp 中的 zip 解压安装到安装目录：
-    /// zip 保留在 temp 中，不复制到安装目录；
-    /// 若目标第一层目录已存在（重装），先删除旧目录再解压。
-    /// 返回解压后的第一层目录路径。
+    /// 从 temp 中的 zip 解压安装到 &lt;安装目录&gt;\&lt;厂商前缀&gt;&lt;版本号&gt;：
+    /// zip 保留在 temp 中；自动去掉 zip 首层目录；重装时先删除同厂商同版本旧目录。
     /// </summary>
     public async Task<string> InstallFromZipAsync(
-        string sourceZipPath, string installDir, Action<string>? onStatus = null)
+        string sourceZipPath, string installDir, string vendorName, string version,
+        Action<string>? onStatus = null)
     {
         if (!File.Exists(sourceZipPath))
             throw new FileNotFoundException("Zip not found", sourceZipPath);
+        if (string.IsNullOrWhiteSpace(vendorName) || string.IsNullOrWhiteSpace(version))
+            throw new ArgumentException("Vendor or version is empty.");
 
         Directory.CreateDirectory(installDir);
+        var targetDir = Path.Combine(installDir, GetInstallFolderName(vendorName, version));
 
         onStatus?.Invoke("extracting");
-        string? rootFolder = null;
-        await Task.Run(() =>
-        {
-            using var archive = ZipFile.OpenRead(sourceZipPath);
+        await Task.Run(() => ExtractZipFlattened(sourceZipPath, targetDir));
 
-            // 找出第一层文件夹（最早出现的带目录项的条目）
-            foreach (var entry in archive.Entries)
-            {
-                var normalized = entry.FullName.Replace('\\', '/');
-                var slash = normalized.IndexOf('/');
-                if (slash > 0)
-                {
-                    rootFolder = normalized[..slash];
-                    break;
-                }
-            }
-
-            // 重装：先删旧目录
-            if (!string.IsNullOrEmpty(rootFolder))
-            {
-                var existing = Path.Combine(installDir, rootFolder);
-                if (Directory.Exists(existing))
-                {
-                    Directory.Delete(existing, recursive: true);
-                }
-            }
-
-            var installFull = Path.GetFullPath(installDir);
-            foreach (var entry in archive.Entries)
-            {
-                if (string.IsNullOrEmpty(entry.Name)) continue; // 目录项
-
-                var relative = entry.FullName.Replace('\\', Path.DirectorySeparatorChar);
-                var destPath = Path.GetFullPath(Path.Combine(installFull, relative));
-                if (!destPath.StartsWith(installFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    continue; // 防止 zip 路径穿越
-
-                var destDir = Path.GetDirectoryName(destPath);
-                if (!string.IsNullOrEmpty(destDir))
-                    Directory.CreateDirectory(destDir);
-                entry.ExtractToFile(destPath, overwrite: true);
-            }
-        });
-
-        if (string.IsNullOrEmpty(rootFolder))
-            throw new InvalidOperationException("Cannot find top-level folder in zip.");
-        var extracted = Path.Combine(installDir, rootFolder);
-        if (!Directory.Exists(Path.Combine(extracted, "bin")))
+        if (!File.Exists(Path.Combine(targetDir, "bin", "java.exe")))
             throw new InvalidOperationException("Extracted JDK directory is invalid.");
 
         onStatus?.Invoke("done");
-        return extracted;
+        return targetDir;
+    }
+
+    private static void ExtractZipFlattened(string zipPath, string targetDir)
+    {
+        if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true);
+        Directory.CreateDirectory(targetDir);
+
+        using var archive = ZipFile.OpenRead(zipPath);
+
+        // 找出 zip 第一层文件夹前缀（不同发行版首层目录名不同）
+        string? rootPrefix = null;
+        foreach (var entry in archive.Entries)
+        {
+            var normalized = entry.FullName.Replace('\\', '/').TrimStart('/');
+            var slash = normalized.IndexOf('/');
+            if (slash > 0)
+            {
+                rootPrefix = normalized[..(slash + 1)];
+                break;
+            }
+        }
+
+        var targetFull = Path.GetFullPath(targetDir);
+        foreach (var entry in archive.Entries)
+        {
+            var normalized = entry.FullName.Replace('\\', '/').TrimStart('/');
+            if (rootPrefix != null &&
+                normalized.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = normalized[rootPrefix.Length..];
+            }
+            normalized = normalized.TrimStart('/');
+            if (normalized.Length == 0) continue;
+
+            var destPath = Path.GetFullPath(
+                Path.Combine(targetFull, normalized.Replace('/', Path.DirectorySeparatorChar)));
+            if (!destPath.StartsWith(targetFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                continue; // 防止 zip 路径穿越
+
+            if (string.IsNullOrEmpty(entry.Name))
+            {
+                Directory.CreateDirectory(destPath);
+                continue;
+            }
+            var destDir = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir);
+            entry.ExtractToFile(destPath, overwrite: true);
+        }
     }
 
     /// <summary>删除已安装 JDK（解压目录；安装目录中若存在历史遗留 zip 也一并清理）</summary>
@@ -271,6 +314,51 @@ public sealed class JavaService
         {
             File.Delete(installed.ZipPath);
         }
+    }
+
+    private static (string JavaVersion, string Implementor, string Platform) ReadReleaseInfo(string jdkDir)
+    {
+        try
+        {
+            var file = Path.Combine(jdkDir, "release");
+            if (!File.Exists(file)) return ("", "", "");
+            var version = "";
+            var implementor = "";
+            var platform = "";
+            foreach (var line in File.ReadLines(file))
+            {
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = line[..eq].Trim();
+                var value = line[(eq + 1)..].Trim().Trim('"');
+                if (key.Equals("JAVA_VERSION", StringComparison.OrdinalIgnoreCase)) version = value;
+                else if (key.Equals("IMPLEMENTOR", StringComparison.OrdinalIgnoreCase)) implementor = value;
+                else if (key.Equals("OS_ARCH", StringComparison.OrdinalIgnoreCase)) platform = value;
+            }
+            return (version, implementor, platform);
+        }
+        catch
+        {
+            return ("", "", "");
+        }
+    }
+
+    /// <summary>查找 JDK 中的 net.properties 配置文件（不存在返回 null）</summary>
+    public static string? FindNetPropertiesPath(string jdkDir)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(jdkDir, "conf", "net.properties"),
+            Path.Combine(jdkDir, "jre", "lib", "net.properties"),
+            Path.Combine(jdkDir, "lib", "net.properties")
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>保存 net.properties 文件（UTF-8 无 BOM）</summary>
+    public static void SaveNetProperties(string filePath, string content)
+    {
+        File.WriteAllText(filePath, content, new UTF8Encoding(false));
     }
 
     /// <summary>设置默认 JDK（需管理员权限）</summary>

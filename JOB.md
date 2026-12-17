@@ -211,3 +211,58 @@
   - `BuildInstalledInfo` 读取缺失字符集时的默认值、`CreateDatabaseAsync` 未传字符集/排序规则时的默认值；
   - 新建数据库弹窗与常用配置弹窗的字符集/排序规则默认项。
 - Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十一轮：PostgreSQL / Redis 模块）
+- **共享目录服务**：新增 `Services/DbCatalogService.cs` 统一加载/缓存 `remote/db.json`（MySQL/PostgreSQL/Redis 共用，一次请求）；`MySqlService` 目录加载改为转发到该服务。
+- **PostgreSQL 模块**（`PostgreSqlService.cs`、`PostgreSqlPage.cs`、`PostgreSqlInstallDialog.cs`、`PostgreSqlToolWindows.cs`）：
+  - 解压 EDB binaries zip（扁平化 `pgsql/` 首层目录）到 `<安装根目录>\<版本>`；
+  - `initdb` 初始化 data 目录（UTF8、`--locale=C`、`-A scram-sha-256`、`--pwfile` 默认密码 postgres），写入 `postgresql.conf` 端口 5432 / listen_addresses='localhost' / password_encryption；
+  - `pg_ctl` 启动/停止，状态识别 pid 文件 + postgres 进程路径；端口默认 5432；
+  - 页面：左列表+底部安装、右侧详情/启动停止/卸载（启动左侧）/常用配置/配置文件/端口/日志/修改密码/打开目录；安装/启动失败使用可复制日志弹窗；
+  - 注意：`pg_ctl start` 禁止重定向 stdout/stderr（postgres 子进程会继承管道导致 ReadToEndAsync 永久挂起），改用不捕获输出的 `RunProcessNoCaptureAsync`；
+  - 默认安装根目录 `exe同级\Extensions\PostgreSQL`，设置-数据新增安装目录（特殊字符校验，默认目录非法时留空并提示设置）。
+- **Redis 模块**（`RedisService.cs`、`RedisPage.cs`、`RedisInstallDialog.cs`、`RedisToolWindows.cs`）：
+  - 解压 zip（兼容 redis-windows msys2 与旧版原生 Windows 构建）到 `<根目录>\<版本>`，校验 `redis-server.exe` / `redis-cli.exe`；
+  - 生成 `redis.conf`（bind 127.0.0.1、port 6379、dir 数据目录、logfile、dbfilename、save、maxmemory、maxmemory-policy、appendonly、databases 等）；启动时以工作目录 + 相对配置名 `redis.conf` 运行（msys2 版本要求）；
+  - 启动等待端口、停止优先 `redis-cli shutdown` 失败回退结束进程；状态识别 `redis-server` 进程路径；
+  - 页面与管理操作：常用配置（maxmemory / policy / appendonly / databases 下拉）、配置文件、修改端口、查看日志、修改密码（`CONFIG SET requirepass` + 同步 redis.conf）、打开目录、卸载；
+  - 默认安装根目录 `exe同级\Extensions\Redis`，设置-数据新增安装目录。
+- **App / 设置**：菜单 PostgreSQL/Redis 页签接入；`AppSettings` 新增 `PostgreSqlInstallDir`/`RedisInstallDir`；提权恢复新增 `install-postgresql`/`install-redis`；退出不保留服务时依次停止 MySQL/PostgreSQL/Redis；语言包中英文同步新增约 100 个键。
+- **实测（服务层临时控制台 harness）**：
+  - Redis 8.12.2：安装 → 启动 → 修改密码 → 停（带密码）→ 再启动 → 停止全部通过；
+  - PostgreSQL 19.0：解压 → initdb → 启动 → 修改 postgres 密码（psql 验证新密码可连接）→ 停止 → 再启动 → 停止全部通过。
+- Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十二轮：PG 管理补全、Redis 配置扩展、绑定地址/IPv6、自动安装、文案与按钮修复）
+- **PostgreSQL 数据库/用户管理**（`Views/PostgreSqlManagementWindows.cs` + `PostgreSqlService` psql 方法）：
+  - 数据库管理：列表展示 数据库名/编码/所有者/已分配用户；添加数据库（UTF8/GBK/LATIN1）、删除（`DROP DATABASE ... WITH (FORCE)`）；右键分配用户/删除；创建时 `REVOKE ALL ON DATABASE ... FROM PUBLIC` 使分配控制生效；隐藏 postgres/template0/template1；
+  - 用户管理：列表展示 用户名/密码/数据库权限/连接权限(LOGIN/NOLOGIN)/角色权限(普通/CREATEDB/SUPERUSER)；添加用户弹窗（密码、登录权限、角色权限、数据库勾选）、右键复制用户名/密码/改密码/改数据库权限/动态允许或禁止登录/修改角色权限/删除；删除用户前先在各数据库 `REASSIGN OWNED ... TO postgres` 避免对象依赖失败；
+  - 密码元数据扩展 `PostgreSqlInstanceMeta.UserPasswords`；面板详情新增“默认数据库 postgres”；管理操作新增数据库管理/用户管理按钮。
+- **修改密码提示“修改失败：”修复**：MySQL/PG/Redis 密码窗口原先在 `Task.Run` 后台线程访问 `TextBox/PasswordBox` 属性导致异常且消息为空；改为 UI 线程先取值再传后台。
+- **提示语全面检查**：PG/Redis 不再复用 MySQL 专属文案，新增通用 `Db.Config.Saved/RestartHint/ConfigFile.Saved/Port.Sub/PortOccupied/Password.Success/Uninstall.Title/Log.Title/Detail.Bind` 等；移除常用配置窗口顶部常驻重启提示（改为保存成功后状态提示），修复 Redis 保存后提示“重启 MySQL”等问题；已确认 PG/Redis 卸载标题、日志标题、端口占用、配置保存等提示正确。
+- **Redis 常用配置扩展**：新增数据保存目录（dir，可选文件夹）、RDB 快照名（dbfilename）、appendfsync、timeout、maxclients、tcp-keepalive、loglevel、protected-mode 下拉/输入；`UpdateCommonConfig` 对 dir 自动建目录并转正斜杠；生成默认配置包含这些选项。
+- **监听地址 + IPv6（MySQL/PG/Redis）**：新增 `BindAddressHelper/BindEditor`，下拉可选 127.0.0.1 / localhost / 本机局域网 IPv4 / 当前自定义值，并支持“同时支持 IPv6”复选框（本机加 ::1，局域网加 ::）；MySQL 5.7 回退单 `::`，8.0.13+ 逗号列表；PG 写入 `listen_addresses='...'`；Redis `bind a b`；详情页新增监听地址展示；MySQL 默认配置新增 `bind-address=127.0.0.1`。
+- **设置-常规**：新增“自动安装”卡片（`AutoInstallAfterDownload` 默认 true，“下载完成后自动安装”）；Java/MySQL/PostgreSQL/Redis 安装弹窗记录本会话新发起的下载，下载完成后自动触发安装流程（已下载的旧缓存不自动触发）。
+- **卸载按钮样式**：新增 `DangerActionButtonStyle`（#FFC42B1C 红底白字，悬停/按下/禁用态），MySQL/PG/Redis 页面头部卸载按钮统一使用。
+- **实测**：PG 19.0 数据库/用户创建、授权、psql 实际登录建表、改密、改角色、禁止登录、回收权限、删除用户（含对象转交）、删除数据库、停止通过；Redis 8.12.2 扩展配置（含 `bind 127.0.0.1 ::1`）保存、启动、停止通过。Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十三轮：卸载限制、隐藏安装来源、默认窗口尺寸、Java 双栏重构）
+- **卸载按钮限制**：MySQL / PostgreSQL / Redis 详情页头部卸载按钮仅在服务停止且非操作中时可用（`IsEnabled = !busyForThis && !isRunning`），并设置悬停提示“请先停止服务再卸载”；运行中禁用。
+- **隐藏安装来源**：MySQL / PostgreSQL / Redis 详情卡片移除“安装来源”字段并重排字段行（来源模型属性/语言键保留未使用）。
+- **默认窗口尺寸**：`AppSettings.DefaultWindowWidth/Height` 改为 1060×720。
+- **Java 三个厂商页面重构**（`JavaPage.cs`）：
+  - 改为与数据库页面一致的双栏布局：左侧已安装版本列表 + 底部固定“安装新 Java”按钮；顶部厂商图标/名称/官网链接；右侧版本详情。
+  - 详情字段：Java 版本、默认 JDK、发行商/厂商、架构平台、安装时间、net.properties 路径、java.exe 路径、安装目录（数据来自 JDK `release` 文件与目录创建时间）。
+  - 头部操作：设为默认（主按钮，默认项禁用）、卸载（红色实心 Danger 样式，默认 JDK 禁止卸载并有提示）；管理操作：修改配置文件（net.properties）、打开安装目录。
+  - 新增 `JavaConfigFileWindow`（`JavaToolWindows.cs`）编辑 `conf\net.properties`（JDK 8 回退 `jre\lib\net.properties`），多行 TextBox 先设属性后赋值、高度 420；保存时无写权限走提权 pending action `write-java-config`（base64 传内容），恢复后写文件并提示；`JavaService` 新增 `FindNetPropertiesPath` / `SaveNetProperties` / release 信息读取，`InstalledJava` 新增 JavaVersion / Implementor / Platform / InstalledAt / NetPropertiesPath。
+- 两轮期间的修复一并保留：PG 数据库/用户管理、Redis 配置扩展（dir/dbfilename/timeout/maxclients 等）、绑定地址+IPv6、设置-常规自动安装、密码窗口跨线程修复、PG/Redis 提示语修正、通用危险按钮样式、PG 删除用户前 REASSIGN OWNED、Redis bind 多值不整体加引号等。
+- Debug 编译 0 警告 0 错误；PG 19.0 管理与 Redis 8.12.2 扩展配置/绑定测试通过。
+
+## 最新变更（第十四轮：修复不同厂商同版本 JDK 串页）
+- **问题**：OpenJDK 与 Azul Zulu 均有 27.0.1.1，旧扫描逻辑对所有厂商都按“目录名包含版本号”匹配，导致安装任意一个后两个页面都显示同一目录。
+- **修复**：
+  - `JavaService.GetVendorDirectoryPrefix/GetInstallFolderName`：安装目录改为 `<厂商前缀><版本号>`，如 `OpenJDK27.0.1.1`、`OracleJDK27.0.1.0.3`、`AzulZulu27.0.1.1`；
+  - `InstallFromZipAsync` 签名新增 vendorName/version，扁平化解压 zip 首层目录到上述目标目录；
+  - `ScanInstalled` 优先匹配精确的厂商前缀目录；旧目录按名称/`release IMPLEMENTOR` 归属判断（zulu/azul -> Azul Zulu，openjdk -> OpenJDK，oracle -> Oracle JDK，旧版 `jdk-*` 仅归 OpenJDK/Oracle），不再跨厂商显示。
+  - 已同步更新 JavaInstallDialog 与 App 提权重启恢复调用。
+- Debug 编译 0 警告 0 错误。

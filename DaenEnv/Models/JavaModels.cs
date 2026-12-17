@@ -63,4 +63,19 @@ public sealed class InstalledJava
 
     /// <summary>是否为当前默认（JAVA_HOME 指向此目录）</summary>
     public bool IsDefault { get; set; }
+
+    /// <summary>release 文件中的实际 Java 版本（如 21.0.2）</summary>
+    public string JavaVersion { get; set; } = "";
+
+    /// <summary>发行商 / 实现厂商（release IMPLEMENTOR 或厂商名）</summary>
+    public string Implementor { get; set; } = "";
+
+    /// <summary>平台架构（如 x86_64 / amd64）</summary>
+    public string Platform { get; set; } = "";
+
+    /// <summary>安装时间（目录创建时间）</summary>
+    public string InstalledAt { get; set; } = "";
+
+    /// <summary>net.properties 路径（JDK 9+ 为 conf\net.properties，JDK 8 为 jre\lib\net.properties）</summary>
+    public string NetPropertiesPath { get; set; } = "";
 }

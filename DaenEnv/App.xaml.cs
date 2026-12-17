@@ -125,7 +125,7 @@ public partial class App : Application
 
         // ===== 后台加载 java.json / db.json 与检查更新 =====
         _ = JavaService.Instance.EnsureCatalogLoadedAsync();
-        _ = MySqlService.Instance.EnsureCatalogLoadedAsync();
+        _ = DbCatalogService.Instance.EnsureCatalogLoadedAsync();
         UpdateService.Instance.ShowPendingResultIfAny();
         _ = Task.Run(UpdateService.Instance.RunStartupCheckAsync);
     }
@@ -233,8 +233,12 @@ public partial class App : Application
             if (!SettingsService.Instance.Settings.KeepServicesRunningOnExit)
             {
                 // 放到后台线程同步等待，避免在 UI 线程上 await 造成死锁
-                Task.Run(() => MySqlService.Instance.StopAllRunningServicesAsync())
-                    .GetAwaiter().GetResult();
+                Task.Run(async () =>
+                {
+                    await MySqlService.Instance.StopAllRunningServicesAsync();
+                    await PostgreSqlService.Instance.StopAllRunningServicesAsync();
+                    await RedisService.Instance.StopAllRunningServicesAsync();
+                }).GetAwaiter().GetResult();
             }
         }
         catch
@@ -363,8 +367,8 @@ public partial class App : Application
             // 等待 java.json / db.json 加载完成再做安装类操作
             if (state.PendingAction == "install-java")
                 await JavaService.Instance.EnsureCatalogLoadedAsync();
-            else if (state.PendingAction == "install-mysql")
-                await MySqlService.Instance.EnsureCatalogLoadedAsync();
+            else if (state.PendingAction is "install-mysql" or "install-postgresql" or "install-redis")
+                await DbCatalogService.Instance.EnsureCatalogLoadedAsync();
 
             await Task.Delay(500);
 
@@ -412,6 +416,26 @@ public partial class App : Application
                     }
                     break;
                 }
+                case "write-java-config":
+                {
+                    if (state.PendingArgs.Count < 2) return;
+                    try
+                    {
+                        var filePath = state.PendingArgs[0];
+                        var content = Encoding.UTF8.GetString(Convert.FromBase64String(state.PendingArgs[1]));
+                        JavaService.SaveNetProperties(filePath, content);
+                        RunOnUi(() => _mainWindow?.RefreshJavaPages());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.OK"),
+                            LocalizationService.Tr("Java.ConfigFile.Saved"));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"), ex.Message);
+                    }
+                    break;
+                }
                 case "change-data-dir":
                 {
                     if (state.PendingArgs.Count < 1) return;
@@ -447,7 +471,7 @@ public partial class App : Application
                         if (download == null) throw new InvalidOperationException("Version not found in java.json.");
                         var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
                         if (!File.Exists(tempZip)) throw new FileNotFoundException("Downloaded zip not found.", tempZip);
-                        await JavaService.Instance.InstallFromZipAsync(tempZip, installDir);
+                        await JavaService.Instance.InstallFromZipAsync(tempZip, installDir, vendorName, version);
                         RunOnUi(() => _mainWindow?.RefreshJavaPages());
                         await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
                             LocalizationService.Tr("Java.Install.SuccessTitle"),
@@ -477,6 +501,56 @@ public partial class App : Application
                         await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
                             LocalizationService.Tr("MySql.Install.SuccessTitle"),
                             string.Format(LocalizationService.Tr("MySql.Install.SuccessMessage"), version));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"),
+                            ex.Message);
+                    }
+                    break;
+                }
+                case "install-postgresql":
+                {
+                    if (state.PendingArgs.Count < 2) return;
+                    var version = state.PendingArgs[0];
+                    var installRoot = state.PendingArgs[1];
+                    try
+                    {
+                        var download = PostgreSqlService.Instance.FindDownload(version);
+                        if (download == null) throw new InvalidOperationException("Version not found in db.json.");
+                        var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
+                        if (!File.Exists(tempZip)) throw new FileNotFoundException("Downloaded zip not found.", tempZip);
+                        await PostgreSqlService.Instance.InstallAsync(version, tempZip, installRoot);
+                        RunOnUi(() => _mainWindow?.RefreshPostgreSqlPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("PostgreSql.Install.SuccessTitle"),
+                            string.Format(LocalizationService.Tr("PostgreSql.Install.SuccessMessage"), version));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"),
+                            ex.Message);
+                    }
+                    break;
+                }
+                case "install-redis":
+                {
+                    if (state.PendingArgs.Count < 2) return;
+                    var version = state.PendingArgs[0];
+                    var installRoot = state.PendingArgs[1];
+                    try
+                    {
+                        var download = RedisService.Instance.FindDownload(version);
+                        if (download == null) throw new InvalidOperationException("Version not found in db.json.");
+                        var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
+                        if (!File.Exists(tempZip)) throw new FileNotFoundException("Downloaded zip not found.", tempZip);
+                        await RedisService.Instance.InstallAsync(version, tempZip, installRoot);
+                        RunOnUi(() => _mainWindow?.RefreshRedisPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Redis.Install.SuccessTitle"),
+                            string.Format(LocalizationService.Tr("Redis.Install.SuccessMessage"), version));
                     }
                     catch (Exception ex)
                     {

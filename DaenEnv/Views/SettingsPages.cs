@@ -298,6 +298,25 @@ internal static class SettingsPages
         panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphDownload,
             "Settings.Download", "Settings.Download.Sub", downloadRow));
 
+        // ---------- 自动安装 ----------
+        var autoInstallPanel = new CheckBox
+        {
+            Content = LocalizationService.Tr("Settings.AutoInstall.Check"),
+            IsChecked = settings.AutoInstallAfterDownload
+        };
+        autoInstallPanel.Checked += (_, _) =>
+        {
+            settings.AutoInstallAfterDownload = true;
+            SettingsService.Instance.Save();
+        };
+        autoInstallPanel.Unchecked += (_, _) =>
+        {
+            settings.AutoInstallAfterDownload = false;
+            SettingsService.Instance.Save();
+        };
+        panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphDownload,
+            "Settings.AutoInstall", "Settings.AutoInstall.Sub", autoInstallPanel));
+
         // ---------- 退出行为 ----------
         var exitPanel = new CheckBox
         {
@@ -600,6 +619,107 @@ internal static class SettingsPages
         ValidateMySqlDir(save: false);
         panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphFolder,
             "Settings.Data.MySqlDir", "Settings.Data.MySqlDir.Sub", mySqlContainer));
+
+        // ---------- PostgreSQL / Redis 安装目录 ----------
+        AddDbInstallDirCard(
+            "Settings.Data.PostgreSqlDir", "Settings.Data.PostgreSqlDir.Sub",
+            "PostgreSQL",
+            () => settings.PostgreSqlInstallDir,
+            value => { settings.PostgreSqlInstallDir = value; SettingsService.Instance.Save(); },
+            () => PostgreSqlService.DefaultInstallDir);
+
+        AddDbInstallDirCard(
+            "Settings.Data.RedisDir", "Settings.Data.RedisDir.Sub",
+            "Redis",
+            () => settings.RedisInstallDir,
+            value => { settings.RedisInstallDir = value; SettingsService.Instance.Save(); },
+            () => RedisService.DefaultInstallDir);
+
+        void AddDbInstallDirCard(
+            string titleKey, string subKey, string displayName,
+            Func<string> getStored, Action<string> setStored, Func<string> getDefaultDir)
+        {
+            var defaultDir = getDefaultDir();
+            var defaultValid = InstallPathValidator.IsValid(defaultDir, out _);
+            var stored = getStored()?.Trim() ?? "";
+            var initialText = stored.Length > 0 ? stored : defaultValid ? defaultDir : "";
+
+            var container = new StackPanel { Spacing = 6 };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var box = new TextBox
+            {
+                MinWidth = 380,
+                Text = initialText,
+                PlaceholderText = string.Format(
+                    LocalizationService.Tr("Settings.Data.DbDirPlaceholder"), displayName)
+            };
+            var error = new TextBlock
+            {
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 196, 43, 28)),
+                Visibility = Visibility.Collapsed
+            };
+
+            void Validate(bool save)
+            {
+                var value = box.Text.Trim();
+                if (value.Length == 0)
+                {
+                    if (!defaultValid)
+                    {
+                        error.Text = string.Format(
+                            LocalizationService.Tr("Settings.Data.DbDirDefaultInvalid"), displayName);
+                        error.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        error.Visibility = Visibility.Collapsed;
+                    }
+                    if (save && !string.IsNullOrEmpty(getStored()))
+                        setStored("");
+                    return;
+                }
+
+                if (!InstallPathValidator.IsValid(value, out var errorKey))
+                {
+                    error.Text = LocalizationService.Tr(errorKey);
+                    error.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                error.Visibility = Visibility.Collapsed;
+                if (!save) return;
+                var next = defaultValid &&
+                           value.Equals(defaultDir, StringComparison.OrdinalIgnoreCase)
+                    ? ""
+                    : value;
+                if (getStored() != next) setStored(next);
+            }
+
+            var pickButton = new Button { Content = LocalizationService.Tr("Common.ChooseFolder") };
+            pickButton.Click += async (_, _) =>
+            {
+                var picked = await UiHelpers.PickFolderAsync(owner, box.Text.Trim());
+                if (!string.IsNullOrWhiteSpace(picked)) box.Text = picked;
+            };
+            box.TextChanged += (_, _) => Validate(save: true);
+            box.LostFocus += (_, _) =>
+            {
+                if (string.IsNullOrWhiteSpace(box.Text) && defaultValid)
+                {
+                    box.Text = defaultDir;
+                    return;
+                }
+                Validate(save: false);
+            };
+            row.Children.Add(box);
+            row.Children.Add(pickButton);
+            container.Children.Add(row);
+            container.Children.Add(error);
+            Validate(save: false);
+            panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphFolder, titleKey, subKey, container));
+        }
     }
 
     // =====================================================================
