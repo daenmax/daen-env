@@ -5,6 +5,27 @@
     "8.4.13.1": "https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13.1-winx64.zip",
     "5.7.44": "https://cdn.mysql.com//Downloads/MySQL-5.7/mysql-5.7.44-winx64.zip"
   },
-  "PostgreSQL": {},
-  "Redis": {}
+  "PostgreSQL": {
+    "19.0": "https://get.enterprisedb.com/postgresql/postgresql-19.0-4-windows-x64-binaries.zip",
+    "18.7": "https://get.enterprisedb.com/postgresql/postgresql-18.7-4-windows-x64-binaries.zip",
+    "17.12": "https://get.enterprisedb.com/postgresql/postgresql-17.12-4-windows-x64-binaries.zip",
+    "16.16": "https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64-binaries.zip",
+    "15.20": "https://get.enterprisedb.com/postgresql/postgresql-15.20-4-windows-x64-binaries.zip",
+    "14.25": "https://get.enterprisedb.com/postgresql/postgresql-14.25-4-windows-x64-binaries.zip"
+  },
+  "Redis": {
+    "8.12.2": "https://github.com/redis-windows/redis-windows/releases/download/8.12.2/Redis-8.12.2-Windows-x64-msys2.zip",
+    "8.10.3": "https://github.com/redis-windows/redis-windows/releases/download/8.10.3/Redis-8.10.3-Windows-x64-msys2.zip",
+    "8.8.3": "https://github.com/redis-windows/redis-windows/releases/download/8.8.3/Redis-8.8.3-Windows-x64-msys2.zip",
+    "8.6.7": "https://github.com/redis-windows/redis-windows/releases/download/8.6.7/Redis-8.6.7-Windows-x64-msys2.zip",
+    "8.4.7": "https://github.com/redis-windows/redis-windows/releases/download/8.4.7/Redis-8.4.7-Windows-x64-msys2.zip",
+    "8.2.10": "https://github.com/redis-windows/redis-windows/releases/download/8.2.10/Redis-8.2.10-Windows-x64-msys2.zip",
+    "8.0.6": "https://github.com/redis-windows/redis-windows/releases/download/8.0.6/Redis-8.0.6-Windows-x64-msys2.zip",
+    "7.4.11": "https://github.com/redis-windows/redis-windows/releases/download/7.4.11/Redis-7.4.11-Windows-x64-msys2.zip",
+    "7.2.16": "https://github.com/redis-windows/redis-windows/releases/download/7.2.16/Redis-7.2.16-Windows-x64-msys2.zip",
+    "7.0.15": "https://github.com/redis-windows/redis-windows/releases/download/7.0.15/Redis-7.0.15-Windows-x64-msys2.zip",
+    "6.2.24": "https://github.com/redis-windows/redis-windows/releases/download/6.2.24/Redis-6.2.24-Windows-x64-msys2.zip",
+    "6.0.20": "https://github.com/redis-windows/redis-windows/releases/download/6.0.20/Redis-6.0.20-Windows-x64-msys2.zip",
+    "5.0.14.1": "https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip"
+  }
 }
