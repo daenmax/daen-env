@@ -85,3 +85,129 @@
 - **WinUI 同一时间只能开一个 ContentDialog**：安装弹窗打开时若后台直接弹提权 ContentDialog 会静默失败（这就是第一版普通权限安装无提示、进度走完又变回下载按钮的原因）。解决：下载完成不自动解压；点击“安装”需要提权时先 `Hide()` 安装弹窗并等待约 250ms 再弹提权框；安装错误直接显示在弹窗行内。
 - **zip 不再复制到 JDK 安装目录**：安装直接读取 temp 中的 zip 解压，zip 由下载管理器统一管理；旧版本安装在安装目录遗留的 zip 会在删除已安装项时顺手清理。
 - **子窗口自定义标题栏**：需要 `ExtendsContentIntoTitleBar = true` + `SetTitleBar(标题栏Grid)`，标题栏内容设置 `IsHitTestVisible = false` 保证可拖拽，右侧留 140~152px 给系统窗口按钮，并调用 `ThemeService.ApplyCaptionButtonColors` 适配深浅色。
+
+## 最新变更（第三轮：数据库 MySQL、设置数据页、菜单图标/Logo、移除 Python）
+- **设置-数据**新增 Java / MySQL 安装目录设置卡片；主界面不再显示安装目录输入框。
+  - Java 默认 `C:\Program Files\Java`（`AppSettings.JavaInstallDir`）。
+  - MySQL 默认 `exe 同级\Extensions\MySQL`（`AppSettings.MySqlInstallDir` 为空时由 `MySqlService.DefaultInstallDir` 动态解析，设置页与默认一致时保存为空串）。
+- **MySQL 页面**：`Views/MySqlPage.cs`（标签 `mysql`）：
+  - 顶部：MySQL 图标/标题/官网链接 + “安装”按钮（打开 `MySqlInstallDialog`，三态流程与 Java 一致）；
+  - 左侧 1/3：已安装版本列表 + 运行状态 + 端口，点击切换选中；
+  - 右侧 2/3：版本、状态徽章、启动/停止按钮、详情卡片（运行状态/端口/来源/安装时间/字符集/root 密码/数据目录/配置文件/安装目录）、管理操作按钮组；
+  - 操作：常用配置、修改配置文件、修改端口、查看日志、root 密码、打开安装目录、卸载（前 5 项为 `ToolWindowBase` 子窗口，见 `MySqlToolWindows.cs`）；
+  - 2 秒轮询运行状态，带状态签名比较，未变化不重建界面避免打断点击。
+- **MySQL 服务** `Services/MySqlService.cs` + `Models/DbModels.cs` + `Services/IniDocument.cs`：
+  - 拉取 `https://raw.githubusercontent.com/daenmax/daen-env/main/remote/db.json`（经代理/加速规则，缓存 `data/cache/db.json`），解析 `{ "MySQL": { 版本: url } }`；
+  - 安装：解压 zip 并去掉首层目录到 `<安装根目录>\<版本>` → 生成 my.ini（9.5.0+ 不写 `innodb_log_file_size`）→ `--initialize-insecure` 初始化 → 临时启动 → 设置 root 密码 `root` → 停止；
+  - 启动/停止：优先 pid 文件/进程路径识别实例；端口占用抛 `MySqlPortOccupiedException`；`StartAsync` 发现未初始化数据目录会自动初始化；停止用 `mysqladmin shutdown` 失败回退强杀；
+  - 修改端口（运行中自动停止→改 my.ini→启动）、修改常用配置/原始 my.ini、修改 root 密码（`ALTER USER` 重试 3 次）、读取日志尾部、卸载（停止后删目录）；
+  - 元数据（root 密码/安装时间）保存在 `data/config/mysql.json`；错误日志在 `<datadir>\mysql_error.log`，my.ini 额外写入 `pid-file`。
+- **提权恢复**：`App.xaml.cs` 新增 pending action `install-mysql`（版本 + 安装根目录），启动时加载 `db.json`。
+- **菜单与资源**：移除 Python 一级分类及文案；一级/二级分类图标换为 `DaenEnv/Assets/icons/*.png`（嵌入资源，NavigationViewItem 用 `ImageIcon` 异步加载）；Logo 替换为 `素材/logo` 新图（`Assets/logo/logo_64.png`、`logo.ico`）。
+- 子窗口外观切换统一由 `ToolWindowBase.OpenWindows` 在 `App.ApplyAppearance` 中刷新。
+
+## 当前进度（截至第三轮）
+- 已完成：Java 模块、MySQL 模块（安装/启动停止/配置/端口/日志/root 密码/卸载）、设置数据目录配置、新菜单图标与 Logo、移除 Python；`dotnet build -c Debug` 0 警告 0 错误，Debug 启动冒烟通过。
+- 进行中：无。
+- 未开始：PostgreSQL、Redis、文件服务器、Nginx、常用功能页面；Releases 发布。
+
+## 关键决策（第三轮补充）
+- MySQL 的 db.json 使用 raw.githubusercontent.com 原始地址，以便复用 Java 相同的代理/GitHub 加速逻辑（用户给出的 github.com/blob 页面等价于该 raw 地址）。
+- MySQL 安装路径固定为 `<根目录>\<版本>`（扁平化解压首层目录），与多版本共存模型匹配；每版本独立 my.ini/data/日志/pid。
+- MySQL 初始化严格参考 `素材/mysql相关文件` 的脚本参数，版本 >= 9.5.0 去掉 `innodb_log_file_size`；初始化后停止临时服务，由用户点击“启动”再运行。
+- MySQL 工具子窗口统一继承 `ToolWindowBase`（自定义标题栏 + 主题材质应用），无需管理员权限；仅当安装根目录不可写且非管理员时走提权 pending action。
+
+## 踩过的坑（第三轮补充）
+- **MySqlPage 中同时 `using Microsoft.UI.Xaml.Shapes` 与 `System.IO`**：`Path` 会歧义，写 `System.IO.Path` 全名。
+- **SettingsPages.BuildData 原先未声明 `settings` 变量**：新增安装目录卡片时需在方法开头取 `SettingsService.Instance.Settings`。
+- **MySQL 页面轮询重建会吞按钮点击**：改为比较状态签名字符串，仅在状态变化时重建列表/详情。
+- **列表行透明背景区域无法点击**：未选中时也设置 `Transparent` 画刷，整行可响应 Tapped。
+
+## 最新变更（第四轮：MySQL 9.x 安装修复、错误弹窗复制日志、安装按钮位置、下载管理器分类）
+- **MySQL 9.x 初始化失败修复**：`log-error` / `pid-file` 改写到 `<安装目录>\mysql_error.log`、`<安装目录>\mysqld.pid`，不再放在 `data\` 内。原因：MySQL 9.7 在 `--initialize-insecure` 时会先创建错误日志文件，若日志位于 data 目录会导致 “data directory has files in it”（MY-010457 / MY-013236）而中止。旧版本已生成的 my.ini 仍按其配置的日志路径读取，不受影响。
+- **MySQL 安装失败弹窗**：`MySqlInstallDialog` 安装/端口占用失败时先关闭安装弹窗（WinUI 单 ContentDialog 限制），再弹出可滚动错误详情对话框，主按钮“复制日志”写入系统剪贴板，关闭按钮返回页面；页面行状态也会刷新。
+- **MySQL 安装按钮位置**：从页面顶部右侧移到左侧“已安装版本”列表卡片最底部，`HorizontalAlignment=Stretch`，宽度与列表一致。
+- **下载管理器**：
+  - 任务按创建顺序倒序展示（最新下载的在最上）；
+  - 新增“下载中 | 已完成”分类标签（自绘按钮 + 底部蓝色指示条，`DownloadWindow.DownloadTab`），“下载中”包含未完成任务（排队/下载/暂停/失败），“已完成”只含 Completed；
+  - 分页按需重建行（使用顺序签名，防止进度刷新打断），下载中标签显示暂停全部/继续全部，已完成标签隐藏；空状态文案分页区分。
+- 语言包新增 `Download.Tab.*`、`Download.EmptyActive/Completed`、`MySql.InstallFailed.Title/CopyLog`。Debug 编译 0 警告 0 错误。
+
+## 最新变更（第五轮：路径 # 修复、安装目录校验、固定安装按钮、复制日志不关闭、下载管理器）
+- **MySQL 路径含 `#` 导致配置截断修复**：实测 5.7/9.7 的 my.ini 中未加引号的 `basedir`/`datadir` 遇到 `#` 会被当注释截断（如 `D:/code/c#/...` 被解析成 `D:/code/c`），导致 5.7 启动失败、9.7 初始化失败。修复：
+  - `BuildDefaultConfig` 为 `basedir`/`datadir` 加双引号；
+  - `EnsureConfigFile` 对已有 my.ini 调用 `NormalizeConfigPaths`，自动给含 `# ;` 空格等特殊符号的路径键补引号。
+- **数据库安装目录校验** `Services/InstallPathValidator.cs`：
+  - 禁止特殊字符 `# ; % ' " < > | ? *`、控制字符、非盘符冒号、尾随空格/点、非绝对路径；
+  - `MySqlService.ResolveInstallRoot()` 在自定义目录无效、或默认目录（exe 同级 Extensions\MySQL）含非法字符时返回空串；
+  - 设置-数据 MySQL 安装目录：默认目录无效时输入框留空并显示红字提示；输入实时校验，无效路径不保存；占位提示“请设置有效的 MySQL 安装目录”；
+  - MySQL 页点击“安装”时若目录为空/无效，弹窗提示“请先设置安装目录”，可点击“去设置”跳转设置-数据。
+- **MySQL 安装按钮固定底部**：左侧卡片改为 Grid（标题 Auto / 列表 ScrollViewer Star / 安装按钮 Auto），按钮始终固定在列表容器最底部，宽度与列表一致。
+- **可复制日志弹窗** `Views/ErrorDialogHelper.cs`：安装失败、启动/停止失败统一使用可滚动错误弹窗；主按钮“复制日志”复制到剪贴板后弹窗不关闭（`Cancel=true` 并把按钮改为“已复制”），点“关闭”才退出。
+- 语言包新增 `Common.CopyLog/Copied`、`Settings.Data.DirInvalidChars/DirInvalidPath/MySqlDefaultInvalid/MySqlDirPlaceholder`、`MySql.StartFailedTitle/StopFailedTitle/InstallDirRequired.*`。Debug 编译 0 警告 0 错误。
+
+## 最新变更（第六轮：停止按钮黄色、数据库管理、用户管理、root 连接权限）
+- **停止按钮**：新增 `App.xaml` 的 `StopActionButtonStyle`（#FFFFB900 黄色警告背景 + 深色文字，含悬停/按下/禁用状态），MySQL 运行中按钮使用该样式。
+- **MySQL 详情页**：资料卡新增“连接账号”（root@localhost）与“版本号”；管理操作新增“数据库管理”“用户管理”，按钮网格改为 3 行。
+- **MySqlService 管理能力**：
+  - 通用 SQL 执行 `ExecuteSqlAsync` / 查询 `QueryLinesAsync`（mysql 客户端 `--batch --skip-column-names --raw`）；
+  - 数据库：`GetDatabasesAsync` / `CreateDatabaseAsync`（默认 utf8mb4 / utf8mb4_unicode_ci）/ `DropDatabaseAsync`（保护 mysql、information_schema、performance_schema、sys）；
+  - 用户：`GetUsersAsync`（查 mysql.user）/ `CreateUserAsync` / `DropUserAsync` / `ChangeUserPasswordAsync`（修改 root@localhost 时同步本地连接密码与 root@% 密码）/ `GetUserGrantsAsync`（解析 SHOW GRANTS，注意 `GRANT USAGE ON *.*` 不算全局权限）/ `UpdateUserDatabaseAccessAsync`（按勾选 GRANT/REVOKE ALL PRIVILEGES ON db.*）/ `SetRootRemoteAccessAsync`（开启：创建/更新 root@% 并授予 ALL PRIVILEGES ON *.* WITH GRANT OPTION；关闭：DROP USER root@%）。
+  - 新增模型 `MySqlUserInfo` / `MySqlUserGrants`，常量 `MySqlService.RootConnectionAccount = "root@localhost"`。
+- **数据库管理窗口** `MySqlDatabasesWindow`（`Views/MySqlManagementWindows.cs`）：数据库列表 + 创建表单（名称/字符集/排序规则）+ 删除（系统库禁用且显示“系统”标记，删除二次确认）。
+- **用户管理窗口** `MySqlUsersWindow`：
+  - 左侧：root 远程连接开关（`%`）、创建用户（用户名/主机默认 %/密码）、用户列表（选中高亮，标识当前连接账号 root@localhost）；
+  - 右侧：删除用户（root@localhost 不可删）、修改密码、数据库访问权限勾选列表 + 保存；
+  - 用户拥有全局权限时显示说明并禁用按库授权编辑；未启动 MySQL 时窗口控件禁用并提示。
+- 新增语言包键（数据库/用户管理、连接说明、错误提示等），中英文同步。Debug 编译 0 警告 0 错误。
+- **回答连接权限**：软件连接固定使用 `root@localhost`；页面可在“用户管理”查看并开启/关闭 `root@%` 远程访问，创建用户时可自由填写主机（`%` 或 `localhost` 等），并可修改任意用户密码与按库授权。
+
+## 最新变更（第七轮：数据库/用户管理列表化、隐藏系统项、中文下拉、配置窗口修复）
+- **隐藏系统项**：
+  - 数据库管理页面过滤 `mysql / information_schema / performance_schema / sys`，不展示；
+  - 用户管理页面隐藏 `root` 与默认系统账号 `mysql.sys / mysql.session / mysql.infoschema`；
+  - 用户授权与数据库分配界面的数据库列表同样过滤系统库（含 mysql），服务层回收权限时跳过系统库。
+- **数据库管理重做**（`Views/MySqlDatabasesWindow.cs` 新文件，旧类已从 `MySqlManagementWindows.cs` 移除）：
+  - 列表列：数据库名、字符集（Tooltip 显示排序规则）、已分配用户（多个用“、”隔开）；
+  - 顶部“添加数据库”按钮打开弹窗（数据库名输入 + 字符集/排序规则下拉）；
+  - 行右键菜单：分配用户、分隔线、删除数据库；分配用户弹窗列出可见用户复选框（全局权限用户标记并禁用）。
+  - 新增服务 `GetDatabaseDetailsAsync`（查询 information_schema.SCHEMATA）与模型 `MySqlDatabaseInfo`。
+- **用户管理重做**（`MySqlUsersWindow` 列表 + 右键菜单 + 弹窗）：
+  - 列：用户名、密码、数据库权限（多个用“、”隔开）、连接权限、锁定状态；
+  - 顶部按钮“添加用户”打开弹窗（用户名/密码/确认密码/中文连接权限下拉/数据库权限勾选）；
+  - 行右键菜单：修改密码、修改数据库权限、修改连接权限、修改锁定状态、分隔线、删除；
+  - 密码列：本软件创建/修改过的用户从 `mysql.json` 元数据读取显示，外部已有用户显示 `******`；
+  - 连接权限使用中文下拉：`仅本机（localhost）` / `任意主机（%）`；修改连接权限用 `RENAME USER`；
+  - 锁定状态读取 `mysql.user.account_locked`，通过 `ALTER USER ... ACCOUNT LOCK/UNLOCK` 修改；
+  - 工具栏保留“允许 root 远程连接（%）”开关（root 不在列表中显示）。
+- **元数据扩展**：`MySqlInstanceMeta.UserPasswords` 保存本软件管理的用户密码；`MySqlService` 新增 `ChangeUserHostAsync`、`SetUserLockedAsync`、`GetStoredUserPassword`、`IsHiddenDefaultUser`，`GetUsersAsync` 查询 `account_locked`（旧版本字段缺失时回退）。
+- **修改配置文件窗口**：`MySqlConfigFileWindow` 编辑框显式设置 `MinHeight=380`、`VerticalAlignment/HorizontalAlignment=Stretch`，解决只显示一行 `[mysql]` 的问题。
+- **常用配置窗口**：`character-set-server / collation-server / default-storage-engine / max_connections / innodb_buffer_pool_size / wait_timeout / max_allowed_packet` 改为固定选项下拉框（当前值不在选项内自动追加），仅 `init_connect` 保留文本输入。
+- 语言包同步新增键，Debug 编译 0 警告 0 错误。
+
+## 最新变更（第八轮：卸载按钮位置、排序规则推荐、复制菜单、动态锁定、退出保留服务、配置窗口根因）
+- **卸载按钮**：从“管理操作”按钮组移到版本头部，紧跟“启动/停止”按钮左侧（红色文字按钮），管理操作恢复为 4×2 布局。
+- **排序规则按版本推荐**：
+  - `MySqlService.IsVersionAtLeast80 / GetRecommendedCollation / GetCollationOptions`；
+  - MySQL 8.0+（8.4.13.1 / 9.7.4.1 / 26.10.0.1）推荐并默认选中 `utf8mb4_0900_ai_ci`（官方 8.0 默认排序规则）；
+  - MySQL 5.7 推荐并默认选中 `utf8mb4_unicode_ci`（5.7 不支持 0900 系列）；
+  - 新建数据库弹窗与常用配置的排序规则下拉按版本过滤/默认选择；`CreateDatabaseAsync` 未传排序规则时也按版本取推荐值。
+- **用户右键菜单**：新增“复制用户名”“复制密码”（外部用户密码未知时复制密码禁用）；“修改锁定状态”改为动态菜单项：未锁定时显示“锁定”、已锁定时显示“解锁”，点击直接执行 `ACCOUNT LOCK/UNLOCK` 不再弹窗。
+- **修改配置文件窗口真正根因修复**：`TextBox` 初始化时先设置了多行 `Text`，再设置 `AcceptsReturn=true`，导致文本按单行模式处理只显示首行 `[mysql]`。改为先设置 `AcceptsReturn=true`/`TextWrapping`，再赋值 `editor.Text`，并固定编辑区高度 420。
+- **退出时保留服务设置**：`AppSettings.KeepServicesRunningOnExit`（默认 true）；设置-常规新增“退出行为”卡片，可选退出时是否保留正在运行的服务；`App.ExitApplication` 在关闭前若设置为不保留，则后台线程同步调用 `MySqlService.StopAllRunningServicesAsync()` 停止扫描到的运行中 MySQL 实例。
+- 语言包新增对应键，Debug 编译 0 警告 0 错误。
+- **root 连接权限说明**：软件自身固定以 `root@localhost` 连接；用户管理工具栏“允许 root 从任意主机连接（%）”勾选会创建/更新 `root@%` 并授予 ALL PRIVILEGES WITH GRANT OPTION（同时保留 root@localhost）；取消勾选只删除 `root@%`，root@localhost 不受影响。
+
+## 最新变更（第九轮：数据库排序列、下载管理器清空）
+- **数据库管理列表**新增“排序规则”列：列顺序为 数据库名 | 字符集 | 排序规则 | 已分配用户；列宽权重调整为 12/10/17/26。
+- **下载管理器新增“清空”按钮**（工具栏暂停全部/继续全部右侧，无任务时禁用）：
+  - 点击弹窗询问是否同步删除 temp 文件：主按钮“清空并删除文件”、次按钮“仅清空记录”、关闭“取消”；
+  - `DownloadService.ClearAll(bool deleteTempFiles)`：取消并清空所有任务、清空持久化 tasks.json；删除文件时对快照中的 temp 文件后台重试删除（防止下载流占用），若用户立即重新下载同名文件则跳过删除避免误删。
+- 语言包同步新增键，Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十轮：安装 MySQL 按版本推荐字符集/排序规则）
+- `MySqlService.GetRecommendedCharset(version)`（统一 utf8mb4）与 `GetRecommendedCollation(version)`（8.0+ `utf8mb4_0900_ai_ci`，5.7 `utf8mb4_unicode_ci`）应用于：
+  - 安装生成 `my.ini`：`character-set-server`、`collation-server`、`init_connect`、`[mysql]/[client] default-character-set` 均按版本生成；
+  - `BuildInstalledInfo` 读取缺失字符集时的默认值、`CreateDatabaseAsync` 未传字符集/排序规则时的默认值；
+  - 新建数据库弹窗与常用配置弹窗的字符集/排序规则默认项。
+- Debug 编译 0 警告 0 错误。

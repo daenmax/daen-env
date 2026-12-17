@@ -38,6 +38,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\logo\logo.ico" />
     <EmbeddedResource Include="Assets\logo\logo_64.png" />
+    <EmbeddedResource Include="Assets\icons\*.png" />
     <EmbeddedResource Include="Languages\*.json" />
   </ItemGroup>
 

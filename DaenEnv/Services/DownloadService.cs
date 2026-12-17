@@ -342,6 +342,87 @@ public sealed class DownloadService
         PumpQueue();
     }
 
+    /// <summary>
+    /// 清空全部下载任务记录。
+    /// deleteTempFiles = true 时同时删除这些任务在 temp 中对应的已下载文件；
+    /// false 只清空记录，保留 temp 文件。
+    /// </summary>
+    public void ClearAll(bool deleteTempFiles)
+    {
+        List<DownloadTask> removedTasks;
+        var cancellations = new List<CancellationTokenSource>();
+
+        lock (_sync)
+        {
+            if (_tasks.Count == 0) return;
+
+            removedTasks = _tasks.ToList();
+            foreach (var task in _tasks)
+            {
+                _callbacks.Remove(task.Id);
+                if (_running.TryGetValue(task.Id, out var cts) && cts != null)
+                    cancellations.Add(cts);
+                task.Status = DownloadStatus.Removed;
+            }
+            _running.Clear();
+            _tasks.Clear();
+        }
+
+        foreach (var cts in cancellations)
+        {
+            try { cts.Cancel(); } catch { /* 忽略 */ }
+        }
+
+        SaveTasks(immediate: true);
+        RaiseChanged();
+        PumpQueue();
+
+        if (deleteTempFiles)
+        {
+            var paths = removedTasks
+                .Select(GetTempFilePath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            _ = Task.Run(() => DeleteTempFilesWithRetryAsync(paths));
+        }
+    }
+
+    /// <summary>清空后删除对应 temp 文件；文件被下载流占用时重试，若用户马上又下载同名文件则跳过删除</summary>
+    private async Task DeleteTempFilesWithRetryAsync(List<string> paths)
+    {
+        for (var attempt = 0; attempt < 15 && paths.Count > 0; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(400);
+
+            var pending = new List<string>();
+            foreach (var path in paths)
+            {
+                if (IsTempFileInUse(path)) continue;
+                if (!File.Exists(path)) continue;
+                try
+                {
+                    File.Delete(path);
+                }
+                catch
+                {
+                    pending.Add(path);
+                }
+            }
+            paths = pending;
+        }
+    }
+
+    private bool IsTempFileInUse(string path)
+    {
+        var fileName = Path.GetFileName(path);
+        lock (_sync)
+        {
+            return _tasks.Any(t =>
+                t.Status != DownloadStatus.Removed &&
+                t.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     private void TryDeleteTempFile(DownloadTask task)
     {
         try

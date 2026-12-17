@@ -1,6 +1,5 @@
 using DaenEnv.Models;
 using DaenEnv.Services;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -16,9 +15,7 @@ namespace DaenEnv.Views;
 public sealed class JavaPage : UserControl
 {
     private readonly string _vendorName;
-    private readonly Window _owner;
 
-    private TextBox _dirBox = null!;
     private StackPanel _statusPanel = null!;
     private TextBlock _statusText = null!;
     private Button _retryButton = null!;
@@ -26,12 +23,9 @@ public sealed class JavaPage : UserControl
     private TextBlock _emptyText = null!;
     private TextBlock _installedHeader = null!;
 
-    private DispatcherQueueTimer? _dirDebounceTimer;
-
-    public JavaPage(string vendorName, Window owner)
+    public JavaPage(string vendorName)
     {
         _vendorName = vendorName;
-        _owner = owner;
 
         BuildUi();
 
@@ -48,14 +42,10 @@ public sealed class JavaPage : UserControl
         }
     }
 
-    /// <summary>当前生效的 JDK 安装目录</summary>
+    /// <summary>当前生效的 JDK 安装目录（在“设置-数据”里修改）</summary>
     public string GetInstallDir()
     {
-        // 用户正在输入时以输入框为准（输入框在构造初期为 null 时使用设置值）
-        if (_dirBox != null && !string.IsNullOrWhiteSpace(_dirBox.Text))
-            return _dirBox.Text.Trim();
-        var settings = SettingsService.Instance.Settings;
-        var dir = settings.JavaInstallDir;
+        var dir = SettingsService.Instance.Settings.JavaInstallDir;
         if (string.IsNullOrWhiteSpace(dir)) dir = JavaService.DefaultInstallDir;
         return dir.Trim();
     }
@@ -68,42 +58,29 @@ public sealed class JavaPage : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        // ===== 顶部操作卡片 =====
-        var topCard = new Border
-        {
-            Style = (Style)Application.Current.Resources["SettingsCardBorderStyle"]
-        };
-        var topStack = new StackPanel { Spacing = 10 };
+        // ===== 顶部：厂商图标/名称 + 安装按钮 + 数据加载状态 =====
+        var headerStack = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12) };
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var dirRow = new StackPanel
+        var brand = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             VerticalAlignment = VerticalAlignment.Center
         };
-        dirRow.Children.Add(new TextBlock
+        var vendorIcon = new Image { Width = 22, Height = 22 };
+        _ = LoadVendorIconAsync(vendorIcon);
+        brand.Children.Add(vendorIcon);
+        brand.Children.Add(new TextBlock
         {
-            Text = LocalizationService.Tr("Java.InstallDir"),
+            Text = _vendorName,
+            FontSize = 16,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         });
-        _dirBox = new TextBox
-        {
-            MinWidth = 380,
-            Text = GetInstallDir()
-        };
-        _dirBox.TextChanged += OnDirTextChanged;
-        dirRow.Children.Add(_dirBox);
-
-        var pickButton = new Button { Content = LocalizationService.Tr("Common.ChooseFolder") };
-        pickButton.Click += async (_, _) =>
-        {
-            var picked = await UiHelpers.PickFolderAsync(_owner, GetInstallDir());
-            if (!string.IsNullOrWhiteSpace(picked))
-            {
-                _dirBox.Text = picked;
-            }
-        };
-        dirRow.Children.Add(pickButton);
+        header.Children.Add(brand);
 
         var installButton = new Button
         {
@@ -116,11 +93,15 @@ public sealed class JavaPage : UserControl
                     UiHelpers.Icon(UiHelpers.GlyphAdd, 14),
                     new TextBlock { Text = LocalizationService.Tr("Java.InstallNew") }
                 }
-            }
+            },
+            VerticalAlignment = VerticalAlignment.Center
         };
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentStyle))
+            installButton.Style = accentStyle as Style;
         installButton.Click += (_, _) => ShowInstallDialog();
-        dirRow.Children.Add(installButton);
-        topStack.Children.Add(dirRow);
+        Grid.SetColumn(installButton, 1);
+        header.Children.Add(installButton);
+        headerStack.Children.Add(header);
 
         // 数据加载状态行
         _statusPanel = new StackPanel
@@ -142,10 +123,8 @@ public sealed class JavaPage : UserControl
         };
         _statusPanel.Children.Add(_statusText);
         _statusPanel.Children.Add(_retryButton);
-        topStack.Children.Add(_statusPanel);
-
-        topCard.Child = topStack;
-        root.Children.Add(topCard);
+        headerStack.Children.Add(_statusPanel);
+        root.Children.Add(headerStack);
 
         // ===== 已安装列表 =====
         var listCard = new Border
@@ -187,38 +166,22 @@ public sealed class JavaPage : UserControl
 
         Content = root;
 
-        _dirDebounceTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-        _dirDebounceTimer.Interval = TimeSpan.FromMilliseconds(350);
-        _dirDebounceTimer.IsRepeating = false;
-        _dirDebounceTimer.Tick += (_, _) =>
-        {
-            var settings = SettingsService.Instance.Settings;
-            var newDir = _dirBox.Text.Trim();
-            if (settings.JavaInstallDir != newDir)
-            {
-                settings.JavaInstallDir = newDir;
-                SettingsService.Instance.Save();
-            }
-            RefreshInstalled();
-        };
-
         UpdateStatus();
         RefreshInstalled();
     }
 
-    private void OnDirTextChanged(object sender, TextChangedEventArgs e)
+    private async Task LoadVendorIconAsync(Image target)
     {
-        // 设置立即保存（弹窗里读取的目录始终是最新值），列表刷新稍作防抖
-        var settings = SettingsService.Instance.Settings;
-        var newDir = _dirBox.Text.Trim();
-        if (settings.JavaInstallDir != newDir)
+        var resource = _vendorName switch
         {
-            settings.JavaInstallDir = newDir;
-            SettingsService.Instance.Save();
-        }
-        if (_dirDebounceTimer == null) return;
-        _dirDebounceTimer.Stop();
-        _dirDebounceTimer.Start();
+            "OpenJDK JDK" => IconHelper.IconOpenJdkResource,
+            "Oracle JDK" => IconHelper.IconOracleResource,
+            "Azul Zulu" => IconHelper.IconAzulResource,
+            _ => null
+        };
+        if (resource == null) return;
+        var bitmap = await IconHelper.LoadEmbeddedBitmapAsync(resource);
+        if (bitmap != null) target.Source = bitmap;
     }
 
     private void OnCatalogChanged()

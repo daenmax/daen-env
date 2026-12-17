@@ -11,6 +11,24 @@ public static class IconHelper
     public const string LogoPngResource = "DaenEnv.Assets.logo.logo_64.png";
     public const string LogoIcoResource = "DaenEnv.Assets.logo.logo.ico";
 
+    // ===== 侧边栏一级分类图标（嵌入资源） =====
+    public const string IconJavaResource = "DaenEnv.Assets.icons.ic_java.png";
+    public const string IconDatabaseResource = "DaenEnv.Assets.icons.ic_database.png";
+    public const string IconFileServerResource = "DaenEnv.Assets.icons.ic_fileserver.png";
+    public const string IconNginxResource = "DaenEnv.Assets.icons.ic_nginx.png";
+    public const string IconUtilitiesResource = "DaenEnv.Assets.icons.ic_utilities.png";
+
+    // ===== 侧边栏二级分类图标（嵌入资源） =====
+    public const string IconOpenJdkResource = "DaenEnv.Assets.icons.ic_openjdk.png";
+    public const string IconOracleResource = "DaenEnv.Assets.icons.ic_oracle.png";
+    public const string IconAzulResource = "DaenEnv.Assets.icons.ic_azul.png";
+    public const string IconMySqlResource = "DaenEnv.Assets.icons.ic_mysql.png";
+    public const string IconPostgreSqlResource = "DaenEnv.Assets.icons.ic_postgresql.png";
+    public const string IconRedisResource = "DaenEnv.Assets.icons.ic_redis.png";
+    public const string IconFtpResource = "DaenEnv.Assets.icons.ic_ftp.png";
+    public const string IconSftpResource = "DaenEnv.Assets.icons.ic_sftp.png";
+    public const string IconNginxSubResource = "DaenEnv.Assets.icons.ic_nginx_sub.png";
+
     /// <summary>加载嵌入的 PNG 为 BitmapImage</summary>
     public static async Task<BitmapImage?> LoadEmbeddedBitmapAsync(string resourceName)
     {

@@ -123,8 +123,9 @@ public partial class App : Application
         // ===== 提权后的状态恢复与待执行操作 =====
         _ = RestoreFromElevationAsync();
 
-        // ===== 后台加载 java.json 与检查更新 =====
+        // ===== 后台加载 java.json / db.json 与检查更新 =====
         _ = JavaService.Instance.EnsureCatalogLoadedAsync();
+        _ = MySqlService.Instance.EnsureCatalogLoadedAsync();
         UpdateService.Instance.ShowPendingResultIfAny();
         _ = Task.Run(UpdateService.Instance.RunStartupCheckAsync);
     }
@@ -210,6 +211,11 @@ public partial class App : Application
             _settingsWindow?.ApplyAppearance();
             _downloadWindow?.ApplyAppearance();
             _trayService?.RefreshTooltip();
+            // 同步刷新的 MySQL 工具子窗口外观
+            foreach (var toolWindow in ToolWindowBase.OpenWindows.ToList())
+            {
+                try { toolWindow.ApplyAppearance(); } catch { /* 忽略 */ }
+            }
         });
     }
 
@@ -220,6 +226,22 @@ public partial class App : Application
     public void ExitApplication()
     {
         IsExiting = true;
+
+        // 按设置决定是否停止正在运行的数据库服务（MySQL 等）
+        try
+        {
+            if (!SettingsService.Instance.Settings.KeepServicesRunningOnExit)
+            {
+                // 放到后台线程同步等待，避免在 UI 线程上 await 造成死锁
+                Task.Run(() => MySqlService.Instance.StopAllRunningServicesAsync())
+                    .GetAwaiter().GetResult();
+            }
+        }
+        catch
+        {
+            // 停止服务失败不阻塞退出
+        }
+
         try { _activationRegistration?.Unregister(null); } catch { /* 忽略 */ }
         _trayService?.Dispose();
         try { _mainWindow?.Close(); } catch { /* 忽略 */ }
@@ -338,9 +360,11 @@ public partial class App : Application
 
             if (string.IsNullOrWhiteSpace(state.PendingAction)) return;
 
-            // 等待 java.json 加载完成再做安装类操作
+            // 等待 java.json / db.json 加载完成再做安装类操作
             if (state.PendingAction == "install-java")
                 await JavaService.Instance.EnsureCatalogLoadedAsync();
+            else if (state.PendingAction == "install-mysql")
+                await MySqlService.Instance.EnsureCatalogLoadedAsync();
 
             await Task.Delay(500);
 
@@ -428,6 +452,31 @@ public partial class App : Application
                         await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
                             LocalizationService.Tr("Java.Install.SuccessTitle"),
                             string.Format(LocalizationService.Tr("Java.Install.SuccessMessage"), version));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"),
+                            ex.Message);
+                    }
+                    break;
+                }
+                case "install-mysql":
+                {
+                    if (state.PendingArgs.Count < 2) return;
+                    var version = state.PendingArgs[0];
+                    var installRoot = state.PendingArgs[1];
+                    try
+                    {
+                        var download = MySqlService.Instance.FindDownload(version);
+                        if (download == null) throw new InvalidOperationException("Version not found in db.json.");
+                        var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
+                        if (!File.Exists(tempZip)) throw new FileNotFoundException("Downloaded zip not found.", tempZip);
+                        await MySqlService.Instance.InstallAsync(version, tempZip, installRoot);
+                        RunOnUi(() => _mainWindow?.RefreshMySqlPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("MySql.Install.SuccessTitle"),
+                            string.Format(LocalizationService.Tr("MySql.Install.SuccessMessage"), version));
                     }
                     catch (Exception ex)
                     {

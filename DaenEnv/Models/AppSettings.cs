@@ -90,6 +90,9 @@ public sealed class AppSettings
     /// <summary>下载管理器最大同时下载数（默认 3，范围 1~10）</summary>
     public int MaxConcurrentDownloads { get; set; } = DefaultMaxConcurrentDownloads;
 
+    /// <summary>退出软件时是否保留正在运行的服务（如 MySQL），默认保留</summary>
+    public bool KeepServicesRunningOnExit { get; set; } = true;
+
     public const int DefaultMaxConcurrentDownloads = 3;
     public const int MinConcurrentDownloads = 1;
     public const int MaxConcurrentDownloadsLimit = 10;
@@ -109,6 +112,14 @@ public sealed class AppSettings
 
     /// <summary>JDK 安装目录（OpenJDK / Oracle JDK / Azul Zulu 共用）</summary>
     public string JavaInstallDir { get; set; } = @"C:\Program Files\Java";
+
+    // ===== MySQL =====
+
+    /// <summary>
+    /// MySQL 安装根目录（留空 = 默认 exe 同级目录下的 Extensions\MySQL，
+    /// 由 MySqlService.ResolveInstallRoot 动态解析）
+    /// </summary>
+    public string MySqlInstallDir { get; set; } = "";
 
     // ===== 窗口状态 =====
 

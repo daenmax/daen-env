@@ -23,8 +23,27 @@ public sealed class DownloadWindow : Window
     private readonly TextBlock _summaryText;
     private readonly Button _pauseAllButton;
     private readonly Button _resumeAllButton;
+    private readonly Button _clearButton;
+    private readonly TextBlock _activeTabLabel;
+    private readonly TextBlock _completedTabLabel;
+    private readonly Border _activeTabIndicator;
+    private readonly Border _completedTabIndicator;
     private readonly DispatcherQueueTimer _refreshTimer;
     private readonly Dictionary<string, TaskRow> _rows = new();
+    private string _lastOrderSignature = "";
+    private bool _clearDialogShowing;
+
+    /// <summary>下载管理器分类标签页</summary>
+    private enum DownloadTab
+    {
+        /// <summary>下载中（包含排队/下载/暂停/失败等未完成任务）</summary>
+        Active,
+
+        /// <summary>已完成</summary>
+        Completed
+    }
+
+    private DownloadTab _currentTab = DownloadTab.Active;
 
     private sealed class TaskRow
     {
@@ -47,9 +66,10 @@ public sealed class DownloadWindow : Window
         _appWindow = AppWindow.GetFromWindowId(windowId);
 
         _rootGrid = new Grid();
-        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
-        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) }); // 标题栏
+        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // 分类标签
+        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // 工具栏
+        _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 列表
 
         // ===== 自定义标题栏（不用系统标题栏，样式参考 daen-launcher） =====
         var titleBar = new Grid
@@ -78,6 +98,28 @@ public sealed class DownloadWindow : Window
         titleStack.Children.Add(_titleText);
         titleBar.Children.Add(titleStack);
         _rootGrid.Children.Add(titleBar);
+
+        // 分类标签页：下载中 | 已完成
+        var tabBar = new Border
+        {
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(30, 128, 128, 128))
+        };
+        var tabPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Padding = new Thickness(8, 4, 8, 0)
+        };
+        var activeTabButton = CreateTabButton(out _activeTabLabel, out _activeTabIndicator,
+            () => SelectTab(DownloadTab.Active));
+        var completedTabButton = CreateTabButton(out _completedTabLabel, out _completedTabIndicator,
+            () => SelectTab(DownloadTab.Completed));
+        tabPanel.Children.Add(activeTabButton);
+        tabPanel.Children.Add(completedTabButton);
+        tabBar.Child = tabPanel;
+        Grid.SetRow(tabBar, 1);
+        _rootGrid.Children.Add(tabBar);
 
         // 顶部工具栏
         var toolbar = new Border
@@ -108,12 +150,15 @@ public sealed class DownloadWindow : Window
         _pauseAllButton.Click += (_, _) => DownloadService.Instance.PauseAll();
         _resumeAllButton = new Button { Content = LocalizationService.Tr("Download.ResumeAll") };
         _resumeAllButton.Click += (_, _) => DownloadService.Instance.ResumeAll();
+        _clearButton = new Button { Content = LocalizationService.Tr("Download.Clear") };
+        _clearButton.Click += async (_, _) => await ShowClearDialogAsync();
         buttons.Children.Add(_pauseAllButton);
         buttons.Children.Add(_resumeAllButton);
+        buttons.Children.Add(_clearButton);
         Grid.SetColumn(buttons, 1);
         toolbarGrid.Children.Add(buttons);
         toolbar.Child = toolbarGrid;
-        Grid.SetRow(toolbar, 1);
+        Grid.SetRow(toolbar, 2);
         _rootGrid.Children.Add(toolbar);
 
         // 任务列表
@@ -124,7 +169,7 @@ public sealed class DownloadWindow : Window
         };
         _rowsPanel = new StackPanel { Padding = new Thickness(16, 12, 16, 16), Spacing = 8 };
         scroller.Content = _rowsPanel;
-        Grid.SetRow(scroller, 2);
+        Grid.SetRow(scroller, 3);
         _rootGrid.Children.Add(scroller);
 
         Content = _rootGrid;
@@ -149,10 +194,75 @@ public sealed class DownloadWindow : Window
 
         DownloadService.Instance.Changed += OnDownloadChanged;
 
+        UpdateTabsLocalization();
         ApplyWindowSize();
         ApplyAppearance();
         Refresh();
         _ = LoadTitleIconAsync();
+    }
+
+    /// <summary>创建分类标签按钮（文字 + 底部蓝色指示条）</summary>
+    private Button CreateTabButton(out TextBlock label, out Border indicator, Action onClick)
+    {
+        label = new TextBlock
+        {
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        indicator = new Border
+        {
+            Height = 2,
+            CornerRadius = new CornerRadius(1),
+            Background = new SolidColorBrush(Colors.Transparent)
+        };
+        var content = new StackPanel { Spacing = 3 };
+        content.Children.Add(label);
+        content.Children.Add(indicator);
+
+        var button = new Button
+        {
+            Content = content,
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(12, 7, 12, 0),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            VerticalContentAlignment = VerticalAlignment.Bottom
+        };
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    private void SelectTab(DownloadTab tab)
+    {
+        if (_currentTab == tab) return;
+        _currentTab = tab;
+        _lastOrderSignature = "";
+        UpdateTabVisual();
+        Refresh();
+    }
+
+    private void UpdateTabsLocalization()
+    {
+        _activeTabLabel.Text = LocalizationService.Tr("Download.Tab.Active");
+        _completedTabLabel.Text = LocalizationService.Tr("Download.Tab.Completed");
+        UpdateTabVisual();
+    }
+
+    private void UpdateTabVisual()
+    {
+        var active = _currentTab == DownloadTab.Active;
+        var accent = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 120, 212));
+        var transparent = new SolidColorBrush(Colors.Transparent);
+        _activeTabIndicator.Background = active ? accent : transparent;
+        _completedTabIndicator.Background = active ? transparent : accent;
+        _activeTabLabel.FontWeight = active
+            ? Microsoft.UI.Text.FontWeights.SemiBold
+            : Microsoft.UI.Text.FontWeights.Normal;
+        _completedTabLabel.FontWeight = active
+            ? Microsoft.UI.Text.FontWeights.Normal
+            : Microsoft.UI.Text.FontWeights.SemiBold;
+        _activeTabLabel.Opacity = active ? 1.0 : 0.7;
+        _completedTabLabel.Opacity = active ? 0.7 : 1.0;
     }
 
     private async Task LoadTitleIconAsync()
@@ -182,6 +292,9 @@ public sealed class DownloadWindow : Window
         UpdateTitleText();
         _pauseAllButton.Content = LocalizationService.Tr("Download.PauseAll");
         _resumeAllButton.Content = LocalizationService.Tr("Download.ResumeAll");
+        _clearButton.Content = LocalizationService.Tr("Download.Clear");
+        UpdateTabsLocalization();
+        _lastOrderSignature = "";
         Refresh();
     }
 
@@ -211,51 +324,99 @@ public sealed class DownloadWindow : Window
         UpdateTitleText();
     }
 
+    private async Task ShowClearDialogAsync()
+    {
+        if (_clearDialogShowing) return;
+        var tasks = DownloadService.Instance.GetTasks();
+        if (tasks.Count == 0) return;
+
+        _clearDialogShowing = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = _rootGrid.XamlRoot,
+                Title = LocalizationService.Tr("Download.ClearDialog.Title"),
+                Content = new TextBlock
+                {
+                    Text = LocalizationService.Tr("Download.ClearDialog.Message"),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                PrimaryButtonText = LocalizationService.Tr("Download.ClearDialog.ClearAndDelete"),
+                SecondaryButtonText = LocalizationService.Tr("Download.ClearDialog.ClearOnly"),
+                CloseButtonText = LocalizationService.Tr("Common.Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary)
+                DownloadService.Instance.ClearAll(deleteTempFiles: true);
+            else if (result == ContentDialogResult.Secondary)
+                DownloadService.Instance.ClearAll(deleteTempFiles: false);
+        }
+        catch
+        {
+            // 忽略
+        }
+        finally
+        {
+            _clearDialogShowing = false;
+        }
+    }
+
     private void Refresh()
     {
-        var tasks = DownloadService.Instance.GetTasks();
-        var active = tasks.Count(t => t.IsActive);
-        _summaryText.Text = string.Format(LocalizationService.Tr("Download.Summary"), tasks.Count, active);
+        var allTasks = DownloadService.Instance.GetTasks();
+        _clearButton.IsEnabled = allTasks.Count > 0;
+        var activeCount = allTasks.Count(t => t.IsActive);
+        _summaryText.Text = string.Format(LocalizationService.Tr("Download.Summary"), allTasks.Count, activeCount);
 
-        var aliveIds = new HashSet<string>(tasks.Select(t => t.Id));
-        foreach (var id in _rows.Keys.Where(id => !aliveIds.Contains(id)).ToList())
-        {
-            _rowsPanel.Children.Remove(_rows[id].Root);
-            _rows.Remove(id);
-        }
+        var showActiveActions = _currentTab == DownloadTab.Active;
+        _pauseAllButton.Visibility = showActiveActions ? Visibility.Visible : Visibility.Collapsed;
+        _resumeAllButton.Visibility = showActiveActions ? Visibility.Visible : Visibility.Collapsed;
 
-        foreach (var task in tasks)
-        {
-            if (!_rows.TryGetValue(task.Id, out var row))
-            {
-                row = CreateRow(task);
-                _rows[task.Id] = row;
-                _rowsPanel.Children.Add(row.Root);
-            }
-            UpdateRow(row, task);
-        }
+        // 最新下载的任务排最上（任务列表按创建顺序追加，倒序即最新在前）
+        var ordered = Enumerable.Reverse(allTasks);
+        var filtered = (_currentTab == DownloadTab.Active
+                ? ordered.Where(t => t.Status != DownloadStatus.Completed)
+                : ordered.Where(t => t.Status == DownloadStatus.Completed))
+            .ToList();
 
-        if (tasks.Count == 0)
+        var signature = string.Join("|", filtered.Select(t => t.Id));
+        if (signature != _lastOrderSignature)
         {
-            if (_rowsPanel.Children.Count == 0)
+            _lastOrderSignature = signature;
+            _rows.Clear();
+            _rowsPanel.Children.Clear();
+
+            if (filtered.Count == 0)
             {
                 _rowsPanel.Children.Add(new TextBlock
                 {
-                    Text = LocalizationService.Tr("Download.Empty"),
+                    Text = LocalizationService.Tr(_currentTab == DownloadTab.Active
+                        ? "Download.EmptyActive"
+                        : "Download.EmptyCompleted"),
                     Opacity = 0.65,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Margin = new Thickness(0, 40, 0, 0)
                 });
+                return;
             }
-        }
-        else if (_rowsPanel.Children.Count > tasks.Count)
-        {
-            // 移除空状态提示
-            for (var i = _rowsPanel.Children.Count - 1; i >= 0; i--)
+
+            foreach (var task in filtered)
             {
-                if (_rowsPanel.Children[i] is TextBlock)
-                    _rowsPanel.Children.RemoveAt(i);
+                var row = CreateRow(task);
+                _rows[task.Id] = row;
+                UpdateRow(row, task);
+                _rowsPanel.Children.Add(row.Root);
             }
+            return;
+        }
+
+        foreach (var task in filtered)
+        {
+            if (_rows.TryGetValue(task.Id, out var row))
+                UpdateRow(row, task);
         }
     }
 

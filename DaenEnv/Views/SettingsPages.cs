@@ -297,6 +297,25 @@ internal static class SettingsPages
         downloadRow.Children.Add(concurrencyCombo);
         panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphDownload,
             "Settings.Download", "Settings.Download.Sub", downloadRow));
+
+        // ---------- 退出行为 ----------
+        var exitPanel = new CheckBox
+        {
+            Content = LocalizationService.Tr("Settings.ExitBehavior.KeepServices"),
+            IsChecked = settings.KeepServicesRunningOnExit
+        };
+        exitPanel.Checked += (_, _) =>
+        {
+            settings.KeepServicesRunningOnExit = true;
+            SettingsService.Instance.Save();
+        };
+        exitPanel.Unchecked += (_, _) =>
+        {
+            settings.KeepServicesRunningOnExit = false;
+            SettingsService.Instance.Save();
+        };
+        panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphSync,
+            "Settings.ExitBehavior", "Settings.ExitBehavior.Sub", exitPanel));
     }
 
     // =====================================================================
@@ -373,6 +392,8 @@ internal static class SettingsPages
     // =====================================================================
     public static void BuildData(Window owner, StackPanel panel)
     {
+        var settings = SettingsService.Instance.Settings;
+
         // 当前数据目录
         var currentStack = new StackPanel { Spacing = 8 };
         var currentPath = new TextBlock
@@ -460,6 +481,125 @@ internal static class SettingsPages
         changeStack.Children.Add(applyButton);
         panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphData,
             "Settings.Data.ChangeDir", "Settings.Data.ChangeDir.Sub", changeStack));
+
+        // ---------- Java 安装目录 ----------
+        var javaDir = string.IsNullOrWhiteSpace(settings.JavaInstallDir)
+            ? JavaService.DefaultInstallDir
+            : settings.JavaInstallDir.Trim();
+        var javaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var javaBox = new TextBox { MinWidth = 380, Text = javaDir };
+        var javaPickButton = new Button { Content = LocalizationService.Tr("Common.ChooseFolder") };
+        javaPickButton.Click += async (_, _) =>
+        {
+            var picked = await UiHelpers.PickFolderAsync(owner, javaBox.Text.Trim());
+            if (!string.IsNullOrWhiteSpace(picked)) javaBox.Text = picked;
+        };
+        javaBox.TextChanged += (_, _) =>
+        {
+            var value = javaBox.Text.Trim();
+            if (settings.JavaInstallDir == value) return;
+            settings.JavaInstallDir = value;
+            SettingsService.Instance.Save();
+        };
+        javaBox.LostFocus += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(javaBox.Text))
+                javaBox.Text = JavaService.DefaultInstallDir;
+        };
+        javaRow.Children.Add(javaBox);
+        javaRow.Children.Add(javaPickButton);
+        panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphFolder,
+            "Settings.Data.JavaDir", "Settings.Data.JavaDir.Sub", javaRow));
+
+        // ---------- MySQL 安装目录（带实时特殊字符校验） ----------
+        var mySqlDefaultDir = MySqlService.DefaultInstallDir;
+        var mySqlDefaultValid = InstallPathValidator.IsValid(mySqlDefaultDir, out _);
+        var configuredMySqlDir = settings.MySqlInstallDir?.Trim() ?? "";
+        var mySqlInitialText = configuredMySqlDir.Length > 0
+            ? configuredMySqlDir
+            : mySqlDefaultValid ? mySqlDefaultDir : "";
+
+        var mySqlContainer = new StackPanel { Spacing = 6 };
+        var mySqlRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var mySqlBox = new TextBox
+        {
+            MinWidth = 380,
+            Text = mySqlInitialText,
+            PlaceholderText = LocalizationService.Tr("Settings.Data.MySqlDirPlaceholder")
+        };
+        var mySqlError = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 196, 43, 28)),
+            Visibility = Visibility.Collapsed
+        };
+
+        void ValidateMySqlDir(bool save)
+        {
+            var value = mySqlBox.Text.Trim();
+            if (value.Length == 0)
+            {
+                if (!mySqlDefaultValid)
+                {
+                    mySqlError.Text = LocalizationService.Tr("Settings.Data.MySqlDefaultInvalid");
+                    mySqlError.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    mySqlError.Visibility = Visibility.Collapsed;
+                }
+                if (save && !string.IsNullOrEmpty(settings.MySqlInstallDir))
+                {
+                    settings.MySqlInstallDir = "";
+                    SettingsService.Instance.Save();
+                }
+                return;
+            }
+
+            if (!InstallPathValidator.IsValid(value, out var errorKey))
+            {
+                mySqlError.Text = LocalizationService.Tr(errorKey);
+                mySqlError.Visibility = Visibility.Visible;
+                return; // 无效路径不保存
+            }
+
+            mySqlError.Visibility = Visibility.Collapsed;
+
+            if (!save) return;
+            // 和默认目录一致时保存为空串（默认目录有效时才动态跟随 exe）
+            var stored = mySqlDefaultValid &&
+                         value.Equals(mySqlDefaultDir, StringComparison.OrdinalIgnoreCase)
+                ? ""
+                : value;
+            if (settings.MySqlInstallDir == stored) return;
+            settings.MySqlInstallDir = stored;
+            SettingsService.Instance.Save();
+        }
+
+        var mySqlPickButton = new Button { Content = LocalizationService.Tr("Common.ChooseFolder") };
+        mySqlPickButton.Click += async (_, _) =>
+        {
+            var picked = await UiHelpers.PickFolderAsync(owner, mySqlBox.Text.Trim());
+            if (!string.IsNullOrWhiteSpace(picked)) mySqlBox.Text = picked;
+        };
+        mySqlBox.TextChanged += (_, _) => ValidateMySqlDir(save: true);
+        mySqlBox.LostFocus += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(mySqlBox.Text) && mySqlDefaultValid)
+            {
+                mySqlBox.Text = mySqlDefaultDir;
+                return;
+            }
+            ValidateMySqlDir(save: false);
+        };
+        mySqlRow.Children.Add(mySqlBox);
+        mySqlRow.Children.Add(mySqlPickButton);
+        mySqlContainer.Children.Add(mySqlRow);
+        mySqlContainer.Children.Add(mySqlError);
+        ValidateMySqlDir(save: false);
+        panel.Children.Add(UiHelpers.MakeCard(UiHelpers.GlyphFolder,
+            "Settings.Data.MySqlDir", "Settings.Data.MySqlDir.Sub", mySqlContainer));
     }
 
     // =====================================================================

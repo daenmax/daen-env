@@ -41,6 +41,7 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, NavigationViewItem> _leafNavigationItems = new();
     private readonly Dictionary<string, NavigationViewItem> _leafParentGroups = new();
     private readonly Dictionary<string, JavaPage> _javaPages = new();
+    private MySqlPage? _mySqlPage;
     private DispatcherQueueTimer? _pulseTimer;
     private bool _pulseOn;
     private bool _closeDialogShowing;
@@ -79,6 +80,8 @@ public sealed class MainWindow : Window
         {
             if (CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
                 GetOrCreateJavaPage(CurrentPageTag["java:".Length..])?.RefreshInstalled();
+            else if (CurrentPageTag == "mysql")
+                _mySqlPage?.RefreshNow();
         };
         _rootGrid.SizeChanged += (_, args) =>
         {
@@ -235,58 +238,71 @@ public sealed class MainWindow : Window
         BuildSidebar();
     }
 
-    private sealed record MenuLeaf(string TitleKey, string PageTag, string? VendorName);
-    private sealed record MenuGroup(string TitleKey, bool ShowSeparator, List<MenuLeaf> Children);
+    private sealed record MenuLeaf(string TitleKey, string PageTag, string? VendorName, string? IconResource);
+    private sealed record MenuGroup(string TitleKey, bool ShowSeparator, string? IconResource, List<MenuLeaf> Children);
 
     private static List<MenuGroup> GetMenuDefinition()
     {
         return new List<MenuGroup>
         {
-            new("Menu.Java", false, new List<MenuLeaf>
+            new("Menu.Java", false, IconHelper.IconJavaResource, new List<MenuLeaf>
             {
-                new("Vendor.OpenJDK", "java:OpenJDK JDK", "OpenJDK JDK"),
-                new("Vendor.Oracle", "java:Oracle JDK", "Oracle JDK"),
-                new("Vendor.Azul", "java:Azul Zulu", "Azul Zulu")
+                new("Vendor.OpenJDK", "java:OpenJDK JDK", "OpenJDK JDK", IconHelper.IconOpenJdkResource),
+                new("Vendor.Oracle", "java:Oracle JDK", "Oracle JDK", IconHelper.IconOracleResource),
+                new("Vendor.Azul", "java:Azul Zulu", "Azul Zulu", IconHelper.IconAzulResource)
             }),
-            new("Menu.Python", false, new List<MenuLeaf>
+            new("Menu.Database", false, IconHelper.IconDatabaseResource, new List<MenuLeaf>
             {
-                new("Page.Python", "placeholder:Page.Python", null)
+                new("Page.MySQL", "mysql", null, IconHelper.IconMySqlResource),
+                new("Page.PostgreSQL", "placeholder:Page.PostgreSQL", null, IconHelper.IconPostgreSqlResource),
+                new("Page.Redis", "placeholder:Page.Redis", null, IconHelper.IconRedisResource)
             }),
-            new("Menu.Database", false, new List<MenuLeaf>
+            new("Menu.FileServer", false, IconHelper.IconFileServerResource, new List<MenuLeaf>
             {
-                new("Page.MySQL", "placeholder:Page.MySQL", null),
-                new("Page.PostgreSQL", "placeholder:Page.PostgreSQL", null),
-                new("Page.Redis", "placeholder:Page.Redis", null)
+                new("Page.FTP", "placeholder:Page.FTP", null, IconHelper.IconFtpResource),
+                new("Page.SFTP", "placeholder:Page.SFTP", null, IconHelper.IconSftpResource)
             }),
-            new("Menu.FileServer", false, new List<MenuLeaf>
+            new("Menu.Nginx", false, IconHelper.IconNginxResource, new List<MenuLeaf>
             {
-                new("Page.FTP", "placeholder:Page.FTP", null),
-                new("Page.SFTP", "placeholder:Page.SFTP", null)
+                new("Page.Nginx", "placeholder:Page.Nginx", null, IconHelper.IconNginxSubResource)
             }),
-            new("Menu.Nginx", false, new List<MenuLeaf>
+            new("Menu.Utilities", true, IconHelper.IconUtilitiesResource, new List<MenuLeaf>
             {
-                new("Page.Nginx", "placeholder:Page.Nginx", null)
-            }),
-            new("Menu.Utilities", true, new List<MenuLeaf>
-            {
-                new("Page.Hosts", "placeholder:Page.Hosts", null),
-                new("Page.GitIdentity", "placeholder:Page.GitIdentity", null),
-                new("Page.Proxy", "placeholder:Page.Proxy", null),
-                new("Page.PortForward", "placeholder:Page.PortForward", null),
-                new("Page.PortScan", "placeholder:Page.PortScan", null),
-                new("Page.PortCheck", "placeholder:Page.PortCheck", null),
-                new("Page.NodeModules", "placeholder:Page.NodeModules", null)
+                new("Page.Hosts", "placeholder:Page.Hosts", null, null),
+                new("Page.GitIdentity", "placeholder:Page.GitIdentity", null, null),
+                new("Page.Proxy", "placeholder:Page.Proxy", null, null),
+                new("Page.PortForward", "placeholder:Page.PortForward", null, null),
+                new("Page.PortScan", "placeholder:Page.PortScan", null, null),
+                new("Page.PortCheck", "placeholder:Page.PortCheck", null, null),
+                new("Page.NodeModules", "placeholder:Page.NodeModules", null, null)
             })
         };
     }
 
-    private static string GetGroupGlyph(string titleKey) => titleKey switch
+    /// <summary>给 NavigationViewItem 加载嵌入的 PNG 图标（先放占位字体图标，加载完成后替换）</summary>
+    private static void ApplyImageIcon(NavigationViewItem item, string resourceName)
     {
-        "Menu.Java" => "\uE943",
-        "Menu.Nginx" => "\uE774",
-        "Menu.Utilities" => "\uE713",
-        _ => "\uE8B7"
-    };
+        item.Icon = new FontIcon
+        {
+            Glyph = "\uE8B7",
+            FontFamily = new FontFamily(ThemeService.IconFontFamilyName)
+        };
+        _ = ApplyImageIconAsync(item, resourceName);
+    }
+
+    private static async Task ApplyImageIconAsync(NavigationViewItem item, string resourceName)
+    {
+        var bitmap = await IconHelper.LoadEmbeddedBitmapAsync(resourceName);
+        if (bitmap != null)
+        {
+            item.Icon = new ImageIcon
+            {
+                Source = bitmap,
+                Width = 20,
+                Height = 20
+            };
+        }
+    }
 
     /// <summary>构建左侧 NavigationView 分层菜单（默认全部收缩）</summary>
     private void BuildSidebar()
@@ -305,14 +321,11 @@ public sealed class MainWindow : Window
             var groupItem = new NavigationViewItem
             {
                 Content = LocalizationService.Tr(group.TitleKey),
-                Icon = new FontIcon
-                {
-                    Glyph = GetGroupGlyph(group.TitleKey),
-                    FontFamily = new FontFamily(ThemeService.IconFontFamilyName)
-                },
                 SelectsOnInvoked = false,
                 IsExpanded = false // 默认全部收缩
             };
+            if (!string.IsNullOrEmpty(group.IconResource))
+                ApplyImageIcon(groupItem, group.IconResource);
 
             foreach (var leaf in group.Children)
             {
@@ -321,6 +334,8 @@ public sealed class MainWindow : Window
                     Content = LocalizationService.Tr(leaf.TitleKey),
                     Tag = leaf.PageTag
                 };
+                if (!string.IsNullOrEmpty(leaf.IconResource))
+                    ApplyImageIcon(leafItem, leaf.IconResource);
                 groupItem.MenuItems.Add(leafItem);
                 _leafNavigationItems[leaf.PageTag] = leafItem;
                 _leafParentGroups[leaf.PageTag] = groupItem;
@@ -365,6 +380,12 @@ public sealed class MainWindow : Window
             page.RefreshInstalled();
             _contentHost.Children.Add(page);
         }
+        else if (pageTag == "mysql")
+        {
+            _mySqlPage ??= new MySqlPage();
+            _mySqlPage.RefreshNow();
+            _contentHost.Children.Add(_mySqlPage);
+        }
         else
         {
             _contentHost.Children.Add(BuildPlaceholderPage(pageTag));
@@ -375,7 +396,7 @@ public sealed class MainWindow : Window
     {
         if (!_javaPages.TryGetValue(vendorName, out var page))
         {
-            page = new JavaPage(vendorName, this);
+            page = new JavaPage(vendorName);
             _javaPages[vendorName] = page;
         }
         return page;
@@ -439,6 +460,12 @@ public sealed class MainWindow : Window
         }
     }
 
+    /// <summary>刷新 MySQL 页面（提权完成安装后）</summary>
+    public void RefreshMySqlPage()
+    {
+        _mySqlPage?.RefreshNow();
+    }
+
     private async Task LoadTitleIconAsync()
     {
         var bitmap = await IconHelper.LoadEmbeddedBitmapAsync(IconHelper.LogoPngResource);
@@ -494,7 +521,11 @@ public sealed class MainWindow : Window
     {
         BuildSidebar();
         foreach (var page in _javaPages.Values) page.RefreshLocalization();
-        if (!CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
+        if (CurrentPageTag == "mysql")
+        {
+            _mySqlPage?.RefreshLocalization();
+        }
+        else if (!CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
         {
             _contentHost.Children.Clear();
             _contentHost.Children.Add(BuildPlaceholderPage(CurrentPageTag));
