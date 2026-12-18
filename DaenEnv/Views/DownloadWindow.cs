@@ -16,6 +16,7 @@ namespace DaenEnv.Views;
 public sealed class DownloadWindow : Window
 {
     private readonly AppWindow _appWindow;
+    private readonly WindowIconHelper.IconHandles? _windowIcon;
     private readonly Grid _rootGrid;
     private readonly TextBlock _titleText;
     private readonly Image _titleIcon;
@@ -64,6 +65,7 @@ public sealed class DownloadWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
+        _windowIcon = WindowIconHelper.Apply(this);
 
         _rootGrid = new Grid();
         _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) }); // 标题栏

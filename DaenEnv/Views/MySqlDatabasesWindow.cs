@@ -107,7 +107,7 @@ public sealed class MySqlDatabasesWindow : ToolWindowBase
             HorizontalAlignment = HorizontalAlignment.Center,
             Visibility = Visibility.Collapsed
         };
-        var listContent = new StackPanel();
+        var listContent = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         listContent.Children.Add(_emptyText);
         listContent.Children.Add(_listPanel);
 

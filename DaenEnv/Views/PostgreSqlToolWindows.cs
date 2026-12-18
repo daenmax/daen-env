@@ -39,7 +39,7 @@ public sealed class PostgreSqlCommonConfigWindow : ToolWindowBase
             IconHelper.IconPostgreSqlResource, 620, 660)
     {
         var service = PostgreSqlService.Instance;
-        var form = new StackPanel { Spacing = 10 };
+        var form = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 12, 0) };
 
         var valueGetters = new Dictionary<string, Func<string>>();
 
@@ -54,6 +54,14 @@ public sealed class PostgreSqlCommonConfigWindow : ToolWindowBase
             form.Children.Add(stack);
         }
 
+        // 监听地址 + IPv6（放在窗口最上方，支持 127.0.0.1 / localhost / 0.0.0.0 / 局域网 IP）
+        var bindEditor = BindEditor.Create(service.GetConfigValue(installed.InstallPath, "listen_addresses", "localhost"));
+        var bindStack = new StackPanel { Spacing = 4 };
+        bindStack.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("Db.Bind.Address")));
+        bindStack.Children.Add(bindEditor.Combo);
+        bindStack.Children.Add(bindEditor.Ipv6Check);
+        form.Children.Add(bindStack);
+
         AddComboField("max_connections", "PostgreSql.Config.MaxConnections", "100", "100", "200", "500", "1000", "2000");
         AddComboField("shared_buffers", "PostgreSql.Config.SharedBuffers", "128MB", "64MB", "128MB", "256MB", "512MB", "1GB", "2GB", "4GB");
         AddComboField("work_mem", "PostgreSql.Config.WorkMem", "4MB", "4MB", "16MB", "32MB", "64MB", "128MB");
@@ -61,14 +69,6 @@ public sealed class PostgreSqlCommonConfigWindow : ToolWindowBase
         AddComboField("effective_cache_size", "PostgreSql.Config.EffectiveCacheSize", "4GB", "512MB", "1GB", "2GB", "4GB", "8GB");
         AddComboField("wal_level", "PostgreSql.Config.WalLevel", "replica", "minimal", "replica", "logical");
         AddComboField("password_encryption", "PostgreSql.Config.PasswordEncryption", "scram-sha-256", "scram-sha-256", "md5");
-
-        // 监听地址 + IPv6
-        var bindEditor = BindEditor.Create(service.GetConfigValue(installed.InstallPath, "listen_addresses", "localhost"));
-        var bindStack = new StackPanel { Spacing = 4 };
-        bindStack.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("Db.Bind.Address")));
-        bindStack.Children.Add(bindEditor.Combo);
-        bindStack.Children.Add(bindEditor.Ipv6Check);
-        form.Children.Add(bindStack);
 
         var status = new TextBlock
         {
@@ -366,8 +366,8 @@ public sealed class PostgreSqlPasswordWindow : ToolWindowBase
         var running = service.IsRunning(installed.InstallPath);
 
         var currentBox = new TextBox { Text = installed.Password };
-        var newBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Password.New") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Password.Confirm") };
+        var newBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Password.New") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Password.Confirm") };
         var status = new TextBlock
         {
             FontSize = 12,
@@ -375,6 +375,30 @@ public sealed class PostgreSqlPasswordWindow : ToolWindowBase
             Margin = new Thickness(0, 8, 0, 0),
             Visibility = Visibility.Collapsed
         };
+
+        var saveOnlyButton = new Button { Content = LocalizationService.Tr("Db.Password.SaveOnly") };
+        saveOnlyButton.Click += (_, _) =>
+        {
+            var password = currentBox.Text;
+            if (password.Length == 0)
+            {
+                MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Db.Password.EnterRequired"), false);
+                return;
+            }
+            try
+            {
+                service.SavePasswordWithoutChange(installed.InstallPath, password);
+                installed.Password = password;
+                MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Db.Password.SaveOnly.Success"), true);
+                onChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                MySqlWindowHelpers.SetStatus(status,
+                    string.Format(LocalizationService.Tr("Common.Error") + ": {0}", ex.Message), false);
+            }
+        };
+
         var saveButton = new Button
         {
             Content = LocalizationService.Tr("MySql.Password.Save"),
@@ -382,12 +406,12 @@ public sealed class PostgreSqlPasswordWindow : ToolWindowBase
         };
         saveButton.Click += async (_, _) =>
         {
-            if (string.IsNullOrEmpty(newBox.Password))
+            if (string.IsNullOrEmpty(newBox.Text))
             {
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Required"), false);
                 return;
             }
-            if (newBox.Password != confirmBox.Password)
+            if (newBox.Text != confirmBox.Text)
             {
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Mismatch"), false);
                 return;
@@ -397,14 +421,14 @@ public sealed class PostgreSqlPasswordWindow : ToolWindowBase
             {
                 // 先在 UI 线程取出输入框内容，避免后台线程访问 UI 控件
                 var oldPassword = currentBox.Text;
-                var newPassword = newBox.Password;
+                var newPassword = newBox.Text;
                 await Task.Run(() => service.ChangePasswordAsync(
                     installed.InstallPath, oldPassword, newPassword));
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Db.Password.Success"), true);
                 currentBox.Text = newPassword;
                 installed.Password = newPassword;
-                newBox.Password = "";
-                confirmBox.Password = "";
+                newBox.Text = "";
+                confirmBox.Text = "";
                 onChanged?.Invoke();
             }
             catch (Exception ex)
@@ -427,6 +451,7 @@ public sealed class PostgreSqlPasswordWindow : ToolWindowBase
         }
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.Current")));
         panel.Children.Add(currentBox);
+        panel.Children.Add(saveOnlyButton);
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.New")));
         panel.Children.Add(newBox);
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.Confirm")));

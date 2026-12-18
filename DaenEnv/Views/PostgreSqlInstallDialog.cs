@@ -56,7 +56,7 @@ public sealed class PostgreSqlInstallDialog : ContentDialog
             TextWrapping = TextWrapping.Wrap
         });
 
-        _listPanel = new StackPanel { Spacing = 6 };
+        _listPanel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 12, 0) };
         root.Children.Add(new ScrollViewer
         {
             Content = _listPanel,

@@ -35,7 +35,7 @@ public sealed class RedisCommonConfigWindow : ToolWindowBase
             IconHelper.IconRedisResource, 640, 760)
     {
         var service = RedisService.Instance;
-        var form = new StackPanel { Spacing = 10 };
+        var form = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 12, 0) };
         var valueGetters = new Dictionary<string, Func<string>>();
 
         void AddControl(string labelKey, FrameworkElement control)
@@ -418,8 +418,8 @@ public sealed class RedisPasswordWindow : ToolWindowBase
             Text = installed.Password,
             PlaceholderText = LocalizationService.Tr("Redis.NoPassword")
         };
-        var newBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Password.New") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Password.Confirm") };
+        var newBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Password.New") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Password.Confirm") };
         var status = new TextBlock
         {
             FontSize = 12,
@@ -432,31 +432,69 @@ public sealed class RedisPasswordWindow : ToolWindowBase
             Content = LocalizationService.Tr("MySql.Password.Save"),
             IsEnabled = running
         };
+        var clearButton = new Button
+        {
+            Content = LocalizationService.Tr("Redis.Password.Clear"),
+            IsEnabled = running
+        };
+        clearButton.Click += async (_, _) =>
+        {
+            var confirmed = await AdminService.ConfirmAsync(BodyRoot.XamlRoot,
+                LocalizationService.Tr("Redis.Password.Clear.Title"),
+                LocalizationService.Tr("Redis.Password.Clear.Confirm"),
+                LocalizationService.Tr("Redis.Password.Clear"),
+                LocalizationService.Tr("Common.Cancel"));
+            if (!confirmed) return;
+            clearButton.IsEnabled = false;
+            saveButton.IsEnabled = false;
+            try
+            {
+                var oldPassword = currentBox.Text;
+                await Task.Run(() => service.ChangePasswordAsync(installed.InstallPath, oldPassword, ""));
+                MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Redis.Password.Cleared"), true);
+                currentBox.Text = "";
+                installed.Password = "";
+                newBox.Text = "";
+                confirmBox.Text = "";
+                onChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                MySqlWindowHelpers.SetStatus(status,
+                    string.Format(LocalizationService.Tr("MySql.Password.Failed"), ex.Message), false);
+            }
+            finally
+            {
+                clearButton.IsEnabled = running;
+                saveButton.IsEnabled = running;
+            }
+        };
         saveButton.Click += async (_, _) =>
         {
-            if (string.IsNullOrEmpty(newBox.Password))
+            if (string.IsNullOrEmpty(newBox.Text))
             {
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Required"), false);
                 return;
             }
-            if (newBox.Password != confirmBox.Password)
+            if (newBox.Text != confirmBox.Text)
             {
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Mismatch"), false);
                 return;
             }
             saveButton.IsEnabled = false;
+            clearButton.IsEnabled = false;
             try
             {
                 // 在 UI 线程先取出输入框内容，避免后台线程访问 UI 控件
                 var oldPassword = currentBox.Text;
-                var newPassword = newBox.Password;
+                var newPassword = newBox.Text;
                 await Task.Run(() => service.ChangePasswordAsync(
                     installed.InstallPath, oldPassword, newPassword));
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Db.Password.Success"), true);
                 currentBox.Text = newPassword;
                 installed.Password = newPassword;
-                newBox.Password = "";
-                confirmBox.Password = "";
+                newBox.Text = "";
+                confirmBox.Text = "";
                 onChanged?.Invoke();
             }
             catch (Exception ex)
@@ -467,6 +505,7 @@ public sealed class RedisPasswordWindow : ToolWindowBase
             finally
             {
                 saveButton.IsEnabled = running;
+                clearButton.IsEnabled = running;
             }
         };
 
@@ -483,7 +522,14 @@ public sealed class RedisPasswordWindow : ToolWindowBase
         panel.Children.Add(newBox);
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.Confirm")));
         panel.Children.Add(confirmBox);
-        panel.Children.Add(saveButton);
+        var buttonRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8
+        };
+        buttonRow.Children.Add(saveButton);
+        buttonRow.Children.Add(clearButton);
+        panel.Children.Add(buttonRow);
         panel.Children.Add(status);
         BodyRoot.Children.Add(panel);
     }

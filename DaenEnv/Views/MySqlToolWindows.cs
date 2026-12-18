@@ -75,7 +75,7 @@ public sealed class MySqlCommonConfigWindow : ToolWindowBase
         _onChanged = onChanged;
 
         var service = MySqlService.Instance;
-        var form = new StackPanel { Spacing = 10 };
+        var form = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 12, 0) };
 
         var valueGetters = new Dictionary<string, Func<string>>();
 
@@ -103,6 +103,14 @@ public sealed class MySqlCommonConfigWindow : ToolWindowBase
             form.Children.Add(stack);
         }
 
+        // 监听地址 + IPv6（放在窗口最上方，支持 127.0.0.1 / localhost / 0.0.0.0 / 局域网 IP）
+        var bindEditor = BindEditor.Create(service.GetConfigValue(installed.InstallPath, "bind-address", "*"));
+        var bindStack = new StackPanel { Spacing = 4 };
+        bindStack.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("Db.Bind.Address")));
+        bindStack.Children.Add(bindEditor.Combo);
+        bindStack.Children.Add(bindEditor.Ipv6Check);
+        form.Children.Add(bindStack);
+
         AddComboField("character-set-server", "MySql.Config.CharacterSet",
             MySqlService.GetRecommendedCharset(installed.Version), "utf8mb4", "utf8mb3", "gbk", "latin1");
         AddComboField("collation-server", "MySql.Config.Collation",
@@ -119,14 +127,6 @@ public sealed class MySqlCommonConfigWindow : ToolWindowBase
         AddComboField("max_allowed_packet", "MySql.Config.MaxAllowedPacket",
             MySqlDefaults.DefaultMaxAllowedPacket, "4M", "16M", "32M", "64M", "128M", "256M", "512M", "1G");
         AddTextField("init_connect", "MySql.Config.InitConnect", MySqlDefaults.DefaultInitConnect);
-
-        // 监听地址 + IPv6
-        var bindEditor = BindEditor.Create(service.GetConfigValue(installed.InstallPath, "bind-address", "*"));
-        var bindStack = new StackPanel { Spacing = 4 };
-        bindStack.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("Db.Bind.Address")));
-        bindStack.Children.Add(bindEditor.Combo);
-        bindStack.Children.Add(bindEditor.Ipv6Check);
-        form.Children.Add(bindStack);
 
         _status = new TextBlock
         {
@@ -448,8 +448,8 @@ public sealed class MySqlRootPasswordWindow : ToolWindowBase
         {
             Text = installed.RootPassword
         };
-        var newBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Password.New") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Password.Confirm") };
+        var newBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Password.New") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Password.Confirm") };
 
         var status = new TextBlock
         {
@@ -457,6 +457,32 @@ public sealed class MySqlRootPasswordWindow : ToolWindowBase
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 8, 0, 0),
             Visibility = Visibility.Collapsed
+        };
+
+        var saveOnlyButton = new Button
+        {
+            Content = LocalizationService.Tr("Db.Password.SaveOnly")
+        };
+        saveOnlyButton.Click += (_, _) =>
+        {
+            var password = currentBox.Text;
+            if (password.Length == 0)
+            {
+                MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Db.Password.EnterRequired"), false);
+                return;
+            }
+            try
+            {
+                service.SaveRootPasswordWithoutChange(installed.InstallPath, password);
+                installed.RootPassword = password;
+                MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("Db.Password.SaveOnly.Success"), true);
+                onChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                MySqlWindowHelpers.SetStatus(status,
+                    string.Format(LocalizationService.Tr("Common.Error") + ": {0}", ex.Message), false);
+            }
         };
 
         var saveButton = new Button
@@ -467,12 +493,12 @@ public sealed class MySqlRootPasswordWindow : ToolWindowBase
 
         saveButton.Click += async (_, _) =>
         {
-            if (string.IsNullOrEmpty(newBox.Password))
+            if (string.IsNullOrEmpty(newBox.Text))
             {
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Required"), false);
                 return;
             }
-            if (newBox.Password != confirmBox.Password)
+            if (newBox.Text != confirmBox.Text)
             {
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Mismatch"), false);
                 return;
@@ -483,13 +509,13 @@ public sealed class MySqlRootPasswordWindow : ToolWindowBase
             {
                 // 在 UI 线程先取出控件值，再交给后台线程，避免跨线程访问 UI 控件抛异常
                 var oldPassword = currentBox.Text;
-                var newPassword = newBox.Password;
+                var newPassword = newBox.Text;
                 await Task.Run(() => service.ChangeRootPasswordAsync(
                     installed.InstallPath, oldPassword, newPassword));
                 MySqlWindowHelpers.SetStatus(status, LocalizationService.Tr("MySql.Password.Success"), true);
                 currentBox.Text = newPassword;
-                newBox.Password = "";
-                confirmBox.Password = "";
+                newBox.Text = "";
+                confirmBox.Text = "";
                 installed.RootPassword = newPassword;
                 onChanged?.Invoke();
             }
@@ -515,6 +541,7 @@ public sealed class MySqlRootPasswordWindow : ToolWindowBase
 
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.Current")));
         panel.Children.Add(currentBox);
+        panel.Children.Add(saveOnlyButton);
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.New")));
         panel.Children.Add(newBox);
         panel.Children.Add(MySqlWindowHelpers.Label(LocalizationService.Tr("MySql.Password.Confirm")));

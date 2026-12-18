@@ -28,6 +28,17 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
     <PackageReference Include="H.NotifyIcon.WinUI" Version="2.5.0-beta.3" />
+    <!-- FTP 进程内服务端（FubarDev.FtpServer 3.x） -->
+    <PackageReference Include="FubarDev.FtpServer" Version="3.1.2" />
+    <PackageReference Include="FubarDev.FtpServer.FileSystem.DotNet" Version="3.1.2" />
+    <!-- WebDAV 进程内服务端（NWebDav 0.1.x） -->
+    <PackageReference Include="NWebDav.Server" Version="0.1.36" />
+    <PackageReference Include="NWebDav.Server.HttpListener" Version="0.1.36" />
+    <!-- 依赖注入与日志（FubarDev.FtpServer 依赖） -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+    <!-- 覆盖 FubarDev 传递引入的旧版 Newtonsoft.Json（9.0.1 存在安全漏洞） -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
   <ItemGroup>

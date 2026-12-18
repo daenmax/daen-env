@@ -67,7 +67,7 @@ public sealed class JavaInstallDialog : ContentDialog
             TextWrapping = TextWrapping.Wrap
         });
 
-        _listPanel = new StackPanel { Spacing = 6 };
+        _listPanel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 12, 0) };
         var scroller = new ScrollViewer
         {
             Content = _listPanel,

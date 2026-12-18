@@ -581,7 +581,10 @@ public sealed class MySqlService
         try
         {
             var content = File.ReadAllText(file);
+            // 修复 WinUI TextBox 可能产生的单独 \r 换行
+            var normalizedLines = content.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
             var original = content;
+            if (normalizedLines != content) content = normalizedLines;
             foreach (var key in new[] { "basedir", "datadir", "log-error", "pid-file" })
             {
                 var value = IniDocument.GetValue(content, "mysqld", key, "");
@@ -732,11 +735,12 @@ public sealed class MySqlService
         return File.ReadAllText(file);
     }
 
-    /// <summary>保存 my.ini 原始文本</summary>
+    /// <summary>保存 my.ini 原始文本（统一换行为 \r\n）</summary>
     public void SaveConfigText(string installPath, string content)
     {
         var file = EnsureConfigFile(installPath);
-        File.WriteAllText(file, content, new UTF8Encoding(false));
+        var normalized = content.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+        File.WriteAllText(file, normalized, new UTF8Encoding(false));
     }
 
     /// <summary>批量保存常用配置项到 [mysqld] 节</summary>
@@ -1176,6 +1180,19 @@ public sealed class MySqlService
     #endregion
 
     #region root 密码与命令行
+
+    /// <summary>
+    /// 仅保存 root 密码到本软件元数据（不执行 ALTER USER）。
+    /// 用于用户在外部工具/命令行修改了 root 密码后，告知本软件最新密码。
+    /// </summary>
+    public void SaveRootPasswordWithoutChange(string installPath, string password)
+    {
+        if (string.IsNullOrEmpty(password))
+            throw new ArgumentException("Password is empty.", nameof(password));
+        var meta = GetMeta(installPath);
+        meta.RootPassword = password;
+        SaveMeta(installPath, meta);
+    }
 
     /// <summary>修改 root 密码（需实例正在运行），成功后更新本地保存的密码</summary>
     public async Task ChangeRootPasswordAsync(string installPath, string oldPassword, string newPassword)

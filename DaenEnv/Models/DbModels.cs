@@ -239,6 +239,12 @@ public sealed class InstalledRedis
     public string Source { get; set; } = "";
 }
 
+/// <summary>Redis 实例元数据（保存在 data/config/redis.json，记录配置文件中的 requirepass 用于一致性校验）</summary>
+public sealed class RedisInstanceMeta
+{
+    public string Password { get; set; } = "";
+}
+
 /// <summary>PostgreSQL 模块常量</summary>
 public static class PostgreSqlDefaults
 {

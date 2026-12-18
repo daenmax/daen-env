@@ -24,6 +24,7 @@ public sealed class MainWindow : Window
     private const double NavigationPaneWidth = 224;
 
     private readonly AppWindow _appWindow;
+    private readonly WindowIconHelper.IconHandles? _windowIcon;
     private readonly Grid _rootGrid;
     private Grid _titleBar = null!;
     private NavigationView _navigation = null!;
@@ -44,6 +45,8 @@ public sealed class MainWindow : Window
     private MySqlPage? _mySqlPage;
     private PostgreSqlPage? _postgreSqlPage;
     private RedisPage? _redisPage;
+    private FileServerPage? _ftpPage;
+    private FileServerPage? _webDavPage;
     private DispatcherQueueTimer? _pulseTimer;
     private bool _pulseOn;
     private bool _closeDialogShowing;
@@ -61,6 +64,7 @@ public sealed class MainWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
+        _windowIcon = WindowIconHelper.Apply(this);
 
         ExtendsContentIntoTitleBar = true;
 
@@ -88,6 +92,10 @@ public sealed class MainWindow : Window
                 _postgreSqlPage?.RefreshNow();
             else if (CurrentPageTag == "redis")
                 _redisPage?.RefreshNow();
+            else if (CurrentPageTag == "ftp")
+                _ftpPage?.RefreshNow();
+            else if (CurrentPageTag == "webdav")
+                _webDavPage?.RefreshNow();
         };
         _rootGrid.SizeChanged += (_, args) =>
         {
@@ -265,8 +273,8 @@ public sealed class MainWindow : Window
             }),
             new("Menu.FileServer", false, IconHelper.IconFileServerResource, new List<MenuLeaf>
             {
-                new("Page.FTP", "placeholder:Page.FTP", null, IconHelper.IconFtpResource),
-                new("Page.SFTP", "placeholder:Page.SFTP", null, IconHelper.IconSftpResource)
+                new("Page.FTP", "ftp", null, IconHelper.IconFtpResource),
+                new("Page.WebDav", "webdav", null, IconHelper.IconWebDavResource)
             }),
             new("Menu.Nginx", false, IconHelper.IconNginxResource, new List<MenuLeaf>
             {
@@ -403,6 +411,20 @@ public sealed class MainWindow : Window
             _redisPage ??= new RedisPage();
             _redisPage.RefreshNow();
             _contentHost.Children.Add(_redisPage);
+        }
+        else if (pageTag == "ftp")
+        {
+            _ftpPage ??= new FileServerPage(FtpService.Instance,
+                onChanged => new FtpCommonConfigWindow(onChanged));
+            _ftpPage.RefreshNow();
+            _contentHost.Children.Add(_ftpPage);
+        }
+        else if (pageTag == "webdav")
+        {
+            _webDavPage ??= new FileServerPage(WebDavService.Instance,
+                onChanged => new WebDavCommonConfigWindow(onChanged));
+            _webDavPage.RefreshNow();
+            _contentHost.Children.Add(_webDavPage);
         }
         else
         {
@@ -551,6 +573,9 @@ public sealed class MainWindow : Window
     {
         BuildSidebar();
         foreach (var page in _javaPages.Values) page.RefreshLocalization();
+        // 文件服务器页面缓存后也要刷新文案，避免切换语言后显示旧语言
+        _ftpPage?.RefreshLocalization();
+        _webDavPage?.RefreshLocalization();
         if (CurrentPageTag == "mysql")
         {
             _mySqlPage?.RefreshLocalization();
@@ -563,7 +588,8 @@ public sealed class MainWindow : Window
         {
             _redisPage?.RefreshLocalization();
         }
-        else if (!CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
+        else if (CurrentPageTag is not ("ftp" or "webdav") &&
+                 !CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
         {
             _contentHost.Children.Clear();
             _contentHost.Children.Add(BuildPlaceholderPage(CurrentPageTag));

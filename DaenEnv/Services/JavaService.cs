@@ -355,10 +355,11 @@ public sealed class JavaService
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>保存 net.properties 文件（UTF-8 无 BOM）</summary>
+    /// <summary>保存 net.properties 文件（UTF-8 无 BOM，统一换行为 \r\n）</summary>
     public static void SaveNetProperties(string filePath, string content)
     {
-        File.WriteAllText(filePath, content, new UTF8Encoding(false));
+        var normalized = content.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+        File.WriteAllText(filePath, normalized, new UTF8Encoding(false));
     }
 
     /// <summary>设置默认 JDK（需管理员权限）</summary>

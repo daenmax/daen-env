@@ -23,6 +23,117 @@ public sealed class RedisService
 
     public static RedisService Instance { get; } = new();
 
+    private readonly object _metaLock = new();
+    private Dictionary<string, RedisInstanceMeta>? _metaMap;
+
+    private string MetaFile => Path.Combine(DataPathService.ConfigDir, "redis.json");
+
+    private static string NormalizeKey(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .ToLowerInvariant();
+        }
+        catch
+        {
+            return path.Trim().TrimEnd('\\', '/').ToLowerInvariant();
+        }
+    }
+
+    private void EnsureMetaLoadedLocked()
+    {
+        if (_metaMap != null) return;
+        try
+        {
+            if (File.Exists(MetaFile))
+            {
+                var store = new JsonStore<Dictionary<string, RedisInstanceMeta>>(MetaFile);
+                _metaMap = store.Load() ?? new Dictionary<string, RedisInstanceMeta>();
+            }
+            else _metaMap = new Dictionary<string, RedisInstanceMeta>();
+        }
+        catch
+        {
+            _metaMap = new Dictionary<string, RedisInstanceMeta>();
+        }
+    }
+
+    private void SyncPasswordMeta(string installPath, string configPassword)
+    {
+        var key = NormalizeKey(installPath);
+        lock (_metaLock)
+        {
+            EnsureMetaLoadedLocked();
+            if (_metaMap!.TryGetValue(key, out var meta) &&
+                string.Equals(meta.Password, configPassword, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _metaMap[key] = new RedisInstanceMeta { Password = configPassword };
+            try
+            {
+                var store = new JsonStore<Dictionary<string, RedisInstanceMeta>>(MetaFile);
+                store.Save(_metaMap);
+            }
+            catch { /* 忽略 */ }
+        }
+    }
+
+    private void RemoveMeta(string installPath)
+    {
+        var key = NormalizeKey(installPath);
+        lock (_metaLock)
+        {
+            EnsureMetaLoadedLocked();
+            if (!_metaMap!.Remove(key)) return;
+            try
+            {
+                var store = new JsonStore<Dictionary<string, RedisInstanceMeta>>(MetaFile);
+                store.Save(_metaMap);
+            }
+            catch { /* 忽略 */ }
+        }
+    }
+
+    /// <summary>读取本软件记录（与配置文件同步）的连接密码</summary>
+    public string GetStoredPassword(string installPath)
+    {
+        lock (_metaLock)
+        {
+            EnsureMetaLoadedLocked();
+            return _metaMap!.TryGetValue(NormalizeKey(installPath), out var meta)
+                ? meta.Password
+                : "";
+        }
+    }
+
+    /// <summary>
+    /// 启动时检查所有已安装 Redis 的 redis.conf 中 requirepass，
+    /// 与本地保存的密码元数据保持一致（以配置文件为准）。
+    /// </summary>
+    public void SyncPasswordsFromConfig()
+    {
+        var root = ResolveInstallRoot();
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+        try
+        {
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                var configPath = Path.Combine(dir, RedisDefaults.ConfigFileName);
+                if (!File.Exists(configPath)) continue;
+                try
+                {
+                    var content = File.ReadAllText(configPath);
+                    SyncPasswordMeta(dir, GetDirective(content, "requirepass", ""));
+                }
+                catch { /* 单个实例失败不影响其他 */ }
+            }
+        }
+        catch { /* 忽略 */ }
+    }
+
     public event Action? CatalogChanged
     {
         add => DbCatalogService.Instance.CatalogChanged += value;
@@ -146,6 +257,9 @@ public sealed class RedisService
         try { installedAt = Directory.GetCreationTime(installPath).ToString("yyyy-MM-dd HH:mm"); }
         catch { /* 忽略 */ }
 
+        var password = GetDirective(config, "requirepass", "");
+        SyncPasswordMeta(installPath, password);
+
         return new InstalledRedis
         {
             Version = version,
@@ -154,7 +268,7 @@ public sealed class RedisService
             Bind = bind,
             IsRunning = IsRunning(installPath),
             InstalledAt = installedAt,
-            Password = GetDirective(config, "requirepass", ""),
+            Password = password,
             DataDir = dataDir,
             ConfigPath = GetConfigPath(installPath),
             LogPath = logPath,
@@ -255,7 +369,8 @@ public sealed class RedisService
     private static string GetDirective(string content, string key, string defaultValue)
     {
         var result = defaultValue;
-        foreach (var line in content.Replace("\r\n", "\n").Split('\n'))
+        // 同时兼容 \r\n、\n 与单独 \r（WinUI TextBox 可能保存为 \r）
+        foreach (var line in content.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
         {
             var trimmed = line.Trim();
             if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
@@ -347,10 +462,17 @@ public sealed class RedisService
         catch { return ""; }
     }
 
+    private static string NormalizeLineEndings(string text) =>
+        text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+
     public void SaveConfigText(string installPath, string content)
     {
         Directory.CreateDirectory(installPath);
+        // WinUI TextBox 返回的换行可能是单独的 \r，必须规范为 \r\n 再写盘
+        content = NormalizeLineEndings(content);
         File.WriteAllText(GetConfigPath(installPath), content, new UTF8Encoding(false));
+        // 配置文件可能被手动修改 requirepass，立即同步本地元数据
+        SyncPasswordMeta(installPath, GetDirective(content, "requirepass", ""));
     }
 
     public string GetConfigValue(string installPath, string key, string defaultValue = "")
@@ -366,6 +488,18 @@ public sealed class RedisService
         {
             File.WriteAllText(file, BuildDefaultConfig(installPath, RedisDefaults.DefaultPort, RedisDefaults.DefaultBind),
                 new UTF8Encoding(false));
+        }
+        else
+        {
+            // 修复历史版本/编辑器写出的仅 \r 换行配置
+            try
+            {
+                var raw = File.ReadAllText(file);
+                var normalized = NormalizeLineEndings(raw);
+                if (normalized != raw)
+                    File.WriteAllText(file, normalized, new UTF8Encoding(false));
+            }
+            catch { /* 忽略 */ }
         }
         return file;
     }
@@ -636,8 +770,6 @@ public sealed class RedisService
 
     public async Task ChangePasswordAsync(string installPath, string oldPassword, string newPassword)
     {
-        if (string.IsNullOrEmpty(newPassword))
-            throw new ArgumentException("New password is empty.", nameof(newPassword));
         if (!IsRunning(installPath))
             throw new InvalidOperationException("Redis is not running.");
 
@@ -656,6 +788,7 @@ public sealed class RedisService
         args.Add("CONFIG");
         args.Add("SET");
         args.Add("requirepass");
+        // 允许传入空字符串以清空连接密码
         args.Add(newPassword);
 
         var (exitCode, stdout, stderr) = await RunProcessAsync(cli, args, installPath, 15000);
@@ -669,6 +802,7 @@ public sealed class RedisService
         var content = File.ReadAllText(GetConfigPath(installPath));
         content = SetDirective(content, "requirepass", newPassword);
         File.WriteAllText(GetConfigPath(installPath), content, new UTF8Encoding(false));
+        SyncPasswordMeta(installPath, newPassword);
     }
 
     public async Task UninstallAsync(string installPath)
@@ -687,6 +821,7 @@ public sealed class RedisService
                 catch { await Task.Delay(400); }
             }
         }
+        RemoveMeta(installPath);
     }
 
     public async Task StopAllRunningServicesAsync()

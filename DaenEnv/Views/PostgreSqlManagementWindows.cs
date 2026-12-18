@@ -102,7 +102,7 @@ public sealed class PostgreSqlDatabasesWindow : ToolWindowBase
             HorizontalAlignment = HorizontalAlignment.Center,
             Visibility = Visibility.Collapsed
         };
-        var listContent = new StackPanel();
+        var listContent = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         listContent.Children.Add(_emptyText);
         listContent.Children.Add(_listPanel);
         var scroller = new ScrollViewer
@@ -611,7 +611,7 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
             HorizontalAlignment = HorizontalAlignment.Center,
             Visibility = Visibility.Collapsed
         };
-        var listContent = new StackPanel();
+        var listContent = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         listContent.Children.Add(_emptyText);
         listContent.Children.Add(_listPanel);
         var scroller = new ScrollViewer
@@ -852,8 +852,8 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
         var dbChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
 
         var userBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.UsernamePlaceholder") };
-        var pwdBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.PasswordPlaceholder") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
+        var pwdBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.PasswordPlaceholder") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
         var loginCombo = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -938,7 +938,7 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
             error.Visibility = Visibility.Collapsed;
 
             var user = userBox.Text.Trim();
-            var password = pwdBox.Password;
+            var password = pwdBox.Text;
             if (user.Length == 0)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Users.UsernameRequired"));
@@ -949,7 +949,7 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
                 ShowDialogError(error, LocalizationService.Tr("MySql.Users.PasswordRequired"));
                 return;
             }
-            if (password != confirmBox.Password)
+            if (password != confirmBox.Text)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Password.Mismatch"));
                 return;
@@ -1011,8 +1011,8 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
     private async Task ShowChangePasswordDialogAsync(PostgreSqlUserInfo user)
     {
         if (!_running || _busy || _dialogOpen) return;
-        var pwdBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.NewPasswordPlaceholder") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
+        var pwdBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.NewPasswordPlaceholder") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
         var error = CreateDialogError();
         StackPanel Field(string labelKey, FrameworkElement control)
         {
@@ -1042,13 +1042,13 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
             args.Cancel = true;
             if (submitting) return;
             error.Visibility = Visibility.Collapsed;
-            var newPassword = pwdBox.Password;
+            var newPassword = pwdBox.Text;
             if (newPassword.Length == 0)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Password.Required"));
                 return;
             }
-            if (newPassword != confirmBox.Password)
+            if (newPassword != confirmBox.Text)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Password.Mismatch"));
                 return;

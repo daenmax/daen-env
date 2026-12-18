@@ -23,6 +23,7 @@ public abstract class ToolWindowBase : Window
     public static readonly List<ToolWindowBase> OpenWindows = new();
 
     private readonly AppWindow _appWindow;
+    private readonly WindowIconHelper.IconHandles? _windowIcon;
     private readonly Grid _rootGrid;
     private readonly TextBlock _titleText;
     private readonly Image _titleIcon;
@@ -37,6 +38,7 @@ public abstract class ToolWindowBase : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
+        _windowIcon = WindowIconHelper.Apply(this);
 
         _rootGrid = new Grid();
         _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TitleBarHeight) });

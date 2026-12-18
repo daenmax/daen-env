@@ -86,6 +86,7 @@ public static class BindAddressHelper
 
         Add("127.0.0.1", LocalizationService.Tr("Bind.Option.LocalhostIpv4"));
         Add("localhost", LocalizationService.Tr("Bind.Option.LocalhostName"));
+        Add("0.0.0.0", LocalizationService.Tr("Bind.Option.All"));
 
         try
         {

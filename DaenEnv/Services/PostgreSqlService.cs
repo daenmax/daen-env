@@ -353,10 +353,21 @@ public sealed class PostgreSqlService
 
     public bool IsRunning(string installPath) => TryGetRunningPid(installPath) > 0;
 
+    private static string NormalizeLineEndings(string text) =>
+        text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+
     public string GetConfigText(string installPath)
     {
         var file = GetConfigPath(installPath);
-        try { return File.Exists(file) ? File.ReadAllText(file) : ""; }
+        if (!File.Exists(file)) return "";
+        try
+        {
+            var raw = File.ReadAllText(file);
+            var normalized = NormalizeLineEndings(raw);
+            if (normalized != raw)
+                File.WriteAllText(file, normalized, new UTF8Encoding(false));
+            return normalized;
+        }
         catch { return ""; }
     }
 
@@ -364,7 +375,7 @@ public sealed class PostgreSqlService
     {
         var file = GetConfigPath(installPath);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, content, new UTF8Encoding(false));
+        File.WriteAllText(file, NormalizeLineEndings(content), new UTF8Encoding(false));
     }
 
     public int GetPort(string installPath)
@@ -384,7 +395,7 @@ public sealed class PostgreSqlService
     private static string GetConfigValueFromText(string content, string key, string defaultValue)
     {
         var result = defaultValue;
-        foreach (var line in content.Replace("\r\n", "\n").Split('\n'))
+        foreach (var line in content.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
         {
             var trimmed = line.Trim();
             if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
@@ -678,6 +689,19 @@ public sealed class PostgreSqlService
         TryKillProcessesForPath(installPath);
         if (!await WaitStoppedAsync(installPath, ProcessStopTimeoutMs))
             throw new InvalidOperationException("Failed to stop PostgreSQL process.");
+    }
+
+    /// <summary>
+    /// 仅保存 postgres 密码到本软件元数据（不执行 ALTER ROLE）。
+    /// 用于用户在外部工具/命令行修改密码后告知本软件最新密码。
+    /// </summary>
+    public void SavePasswordWithoutChange(string installPath, string password)
+    {
+        if (string.IsNullOrEmpty(password))
+            throw new ArgumentException("Password is empty.", nameof(password));
+        var meta = GetMeta(installPath);
+        meta.Password = password;
+        SaveMeta(installPath, meta);
     }
 
     public async Task ChangePasswordAsync(string installPath, string oldPassword, string newPassword)

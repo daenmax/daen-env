@@ -194,7 +194,7 @@ public sealed class MySqlUsersWindow : ToolWindowBase
             Visibility = Visibility.Collapsed
         };
 
-        var listContent = new StackPanel();
+        var listContent = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         listContent.Children.Add(_emptyText);
         listContent.Children.Add(_listPanel);
 
@@ -554,8 +554,8 @@ public sealed class MySqlUsersWindow : ToolWindowBase
         var dbChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
 
         var userBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.UsernamePlaceholder") };
-        var pwdBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.PasswordPlaceholder") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
+        var pwdBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.PasswordPlaceholder") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
         var hostCombo = await LoadUserHostComboAsync(MySqlHostUi.AnyHost);
 
         var dbPanel = new StackPanel { Spacing = 2 };
@@ -614,7 +614,7 @@ public sealed class MySqlUsersWindow : ToolWindowBase
             HideDialogError(error);
 
             var user = userBox.Text.Trim();
-            var password = pwdBox.Password;
+            var password = pwdBox.Text;
             if (user.Length == 0)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Users.UsernameRequired"));
@@ -625,7 +625,7 @@ public sealed class MySqlUsersWindow : ToolWindowBase
                 ShowDialogError(error, LocalizationService.Tr("MySql.Users.PasswordRequired"));
                 return;
             }
-            if (password != confirmBox.Password)
+            if (password != confirmBox.Text)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Password.Mismatch"));
                 return;
@@ -685,8 +685,8 @@ public sealed class MySqlUsersWindow : ToolWindowBase
     {
         if (!_running || _busy || _dialogOpen) return;
 
-        var pwdBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.NewPasswordPlaceholder") };
-        var confirmBox = new PasswordBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
+        var pwdBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.NewPasswordPlaceholder") };
+        var confirmBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.ConfirmPasswordPlaceholder") };
         var error = CreateDialogError();
         var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
         panel.Children.Add(LabeledField("MySql.Users.Field.NewPassword", pwdBox));
@@ -711,13 +711,13 @@ public sealed class MySqlUsersWindow : ToolWindowBase
             if (submitting) return;
             HideDialogError(error);
 
-            var newPassword = pwdBox.Password;
+            var newPassword = pwdBox.Text;
             if (newPassword.Length == 0)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Password.Required"));
                 return;
             }
-            if (newPassword != confirmBox.Password)
+            if (newPassword != confirmBox.Text)
             {
                 ShowDialogError(error, LocalizationService.Tr("MySql.Password.Mismatch"));
                 return;

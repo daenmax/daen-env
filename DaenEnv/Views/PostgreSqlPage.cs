@@ -132,7 +132,7 @@ public sealed class PostgreSqlPage : UserControl
             Visibility = Visibility.Collapsed
         };
         _listPanel = new StackPanel { Spacing = 4 };
-        var listContent = new StackPanel { Spacing = 8 };
+        var listContent = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 12, 0) };
         listContent.Children.Add(_emptyText);
         listContent.Children.Add(_listPanel);
         var listScroller = new ScrollViewer
@@ -174,7 +174,7 @@ public sealed class PostgreSqlPage : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        _detailPanel = new StackPanel { Spacing = 12 };
+        _detailPanel = new StackPanel { Spacing = 12, Margin = new Thickness(0, 0, 16, 0) };
         rightScroller.Content = _detailPanel;
         Grid.SetColumn(rightScroller, 1);
         body.Children.Add(rightScroller);

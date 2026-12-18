@@ -266,3 +266,105 @@
   - `ScanInstalled` 优先匹配精确的厂商前缀目录；旧目录按名称/`release IMPLEMENTOR` 归属判断（zulu/azul -> Azul Zulu，openjdk -> OpenJDK，oracle -> Oracle JDK，旧版 `jdk-*` 仅归 OpenJDK/Oracle），不再跨厂商显示。
   - 已同步更新 JavaInstallDialog 与 App 提权重启恢复调用。
 - Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十五轮：明文密码框、保存密码、Redis 配置密码同步、窗口任务栏图标）
+- **密码输入明文显示**：MySQL/PG/Redis 密码窗口、MySQL/PG 用户管理的新增用户与修改密码弹窗、根密码弹窗全部将 `PasswordBox` 改为普通 `TextBox`，输入密码直接明文显示。
+- **保存密码（仅同步软件记录）**：MySQL root 密码窗口与 PostgreSQL postgres 密码窗口新增“保存密码”按钮；调用 `MySqlService.SaveRootPasswordWithoutChange` / `PostgreSqlService.SavePasswordWithoutChange` 仅更新 `data/config/mysql.json` / `postgresql.json` 元数据，不执行任何数据库改密命令，适用于外部工具修改密码后告知软件最新密码；按钮不受服务运行状态限制。
+- **Redis requirepass 同步**：新增 `RedisInstanceMeta` 与 `data/config/redis.json`；`RedisService` 新增元数据读写、`GetStoredPassword`、`SyncPasswordsFromConfig`；扫描/`BuildInstalledInfo`、`SaveConfigText`（修改配置文件保存）、`ChangePasswordAsync` 都会以配置文件 `requirepass` 为准同步元数据；`App` 启动时调用 `SyncPasswordsFromConfig()` 检查所有已安装 Redis 配置与保存密码一致性；卸载移除元数据。实测修改配置添加/移除 requirepass 后列表密码与元数据均正确更新。
+- **窗口任务栏/预览图标**：`IconHelper.EnsureAppIconExtracted()` 将内嵌多尺寸 `logo.ico` 释放到 `data/cache/app.ico`（与内嵌资源字节比对，升级自动刷新）；新增 `Views/WindowIconHelper.cs`，参照 DaenLauncher 按 16x16 / 32x32 创建图标句柄并发送 `WM_SETICON`（ICON_SMALL/ICON_BIG）+ `SetClassLongPtr`（GCLP_HICON/SM），句柄由各窗口字段长期持有；已应用于 MainWindow、SettingsWindow、DownloadWindow、ToolWindowBase（所有子窗口）。
+- Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十六轮：修复 Redis 换行导致 requirepass 无法读取）
+- **根因**：WinUI `TextBox` 保存配置时返回的换行可能是单独的 `\r`；`RedisService.GetDirective` 只按 `\n` 拆分，导致整个 `redis.conf` 被当作一行（首字符 # 注释）从而读不到 `requirepass`，面板显示“未设置（无密码）”。实测用户机器上 `redis.conf` 确实为纯 `\r` 换行。
+- **修复**：
+  - `RedisService.GetDirective` 同时兼容 `\r\n` / `\n` / `\r`；
+  - `RedisService.SaveConfigText` 写入前统一规范为 `\r\n`；`EnsureConfigFile` 对已有纯 `\r` 配置自动修复；
+  - `PostgreSqlService.GetConfigText/SaveConfigText`、`MySqlService.SaveConfigText/NormalizeConfigPaths`、`JavaService.SaveNetProperties` 同样统一换行，避免 MySQL/PG/Java 配置文件被 TextBox 保存为纯 `\r`；
+  - 保留启动时 `SyncPasswordsFromConfig()` 同步元数据。
+- 验证：直接读取用户现有纯 `\r` 的 `D:\Program Files\db\Redis\8.12.2\redis.conf` 已能正确读出 `requirepass=123123a`。Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十七轮：Redis 支持清空连接密码）
+- `RedisService.ChangePasswordAsync` 允许 newPassword 为空：通过 `CONFIG SET requirepass ""` 清除运行时密码，并用 `SetDirective` 移除 redis.conf 中的 requirepass 行，同时同步元数据为空。
+- `RedisPasswordWindow` 新增“清空密码”按钮（带确认弹窗），运行中可用；点击后更新面板密码为空并显示“连接密码已清空（无密码）”；修改密码与清空操作期间互斥禁用。
+- 语言包新增 `Redis.Password.Clear/Clear.Title/Clear.Confirm/Cleared`。
+- 实测 Redis 8.12.2：设置密码 → 重启 → 清空密码 → 配置无 requirepass → 无密码重启启动/停止全部通过；Debug 编译 0 警告 0 错误。
+
+## 最新变更（第十八轮：FTP 与 WebDAV 文件服务器模块，移除 SFTP）
+- **菜单与图标**：移除 SFTP（`Page.SFTP` 语言键、`ic_sftp.png` 备份到 `.trash/DaenEnv/Assets/icons/ic_sftp.png` 后删除）；文件服务器二级菜单改为 FTP / WebDAV；一级分类图标换为 `素材/侧边栏/一级分类/文件服务器_64.png`，WebDAV 图标新增 `Assets/icons/ic_webdav.png`（来自 `素材/侧边栏/二级分类/WebDav_64.png`）；`IconHelper.IconSftpResource` 改为 `IconWebDavResource`。
+- **依赖**：`DaenEnv.csproj` 新增 `FubarDev.FtpServer` 3.1.2、`FubarDev.FtpServer.FileSystem.DotNet` 3.1.2、`NWebDav.Server` 0.1.36、`NWebDav.Server.HttpListener` 0.1.36、`Microsoft.Extensions.DependencyInjection` / `Logging` 10.0.16，并显式引用 `Newtonsoft.Json` 13.0.4 覆盖 FubarDev 传递引入的 9.0.1（避免 NU1903 漏洞警告）。
+- **模型与公共能力**：
+  - `Models/FileServerModels.cs`：`FileServerUser`（用户名/密码/根目录 `/` 相对路径/可写/启用）、`FtpConfig`、`WebDavConfig`、默认值常量（FTP 默认 21、WebDAV 默认 8080、默认账号 admin/admin）。
+  - `Services/IFileServerService.cs`：文件服务器公共接口（启停、配置/用户/根目录、原始配置、日志、连接地址）。
+  - `Services/FileServerUtils.cs`：用户根目录规范化（禁止 `..`/非法字符、锁定在服务器根目录内）、端口检测、用户名校验。
+  - `Services/FileServerLog.cs`：日志追加（5MB 滚动 `.old`）、末尾读取、清空；`FileServerLoggerProvider` 转发 FubarDev 日志。
+  - `DataPathService` 新增 `LogsDir`（`data/logs`）并加入启动创建目录列表。
+- **FTP 服务** `Services/FtpService.cs`（进程内 FubarDev.FtpServer，不下载安装）：
+  - 配置 `data/config/ftp.json`；日志 `data/logs/ftp.log`；默认根目录 `data/ftp/root`；默认账号 admin/admin。
+  - 成员认证用自定义 `IMembershipProvider`（返回带 `ClaimTypes.Name`、HomePath/UserId/GroupId 及自定义根目录/写权限 Claim 的 `ClaimsPrincipal`）；自定义 `IFileSystemClassFactory` 按用户根目录创建 `DotNetFileSystem`，只读用户套 `ReadOnlyUnixFileSystem` 包装器（写操作抛 `FileUnavailableException`，FTP 返回 550）；支持端口/监听地址/最大连接数/空闲超时/被动端口范围/PASV。
+  - 连接日志：FubarDev 内置 ILogger 输出连接开始/关闭（日志中可见 Connected/Connection closed）以及自记录登录成功/失败、挂载目录。
+- **WebDAV 服务** `Services/WebDavService.cs`（进程内 NWebDav.Server + HttpListener）：
+  - 配置 `data/config/webdav.json`；日志 `data/logs/webdav.log`；默认根目录 `data/webdav/root`；默认账号 admin/admin。
+  - 手动解析 `Authorization: Basic`（Base64 UTF-8）校验账号；匿名只读开关（无凭据且开启时允许读/列举，写方法 403）；只读用户拒绝 PUT/DELETE/MKCOL/MOVE/COPY/PROPPATCH/LOCK/UNLOCK/POST（403）；按用户根目录缓存 `DiskStore` + `WebDavDispatcher`，通过 `PrincipalHttpContext` 注入登录 Principal；逐请求记录 `方法 路径 user=.. -> 状态码`。
+  - 监听地址：`127.0.0.1` / `localhost` 非管理员可用；`0.0.0.0` 映射为 `http://+:port/`，普通权限会拒绝访问并提示使用 127.0.0.1/localhost、以管理员运行或配置 URL ACL。
+- **界面**（`Views/FileServerPage.cs` 为 FTP/WebDAV 共用页面）：
+  - 顶部协议图标/名称/说明 + “连接信息已复制”提示；主体状态徽章 + 连接 URL + 启动/停止按钮（红色停止沿用 StopActionButtonStyle）；服务器信息卡片（状态/监听地址/端口/连接地址/用户数/当前连接或匿名只读/根目录/FTP 最大连接数、空闲超时、被动端口范围/配置文件/日志文件）；管理操作按钮组（常用配置、修改配置文件、用户管理、根目录管理、查看日志、复制连接信息、打开根目录）。
+  - 子窗口：`FtpToolWindows.cs`（FTP 常用配置）、`WebDavToolWindows.cs`（WebDAV 常用配置）、`FileServerToolWindows.cs`（原始 JSON 配置编辑、根目录管理、日志查看/清空/打开目录）、`FileServerUsersWindow.cs`（用户列表 + 工具栏/右键菜单：添加/编辑/修改密码/删除，根目录与读写权限，至少保留一个启用用户）。
+  - 常用配置/原始配置保存时若服务正在运行自动停止→保存→重启；根目录与用户修改即时生效（新会话/请求生效）；`MainWindow` 接入 ftp/webdav 页面并在切换语言时刷新缓存页面。
+  - 语言包中英同步新增约 100 个 `FileServer.*` / `Ftp.Detail.*` 键，`Page.SFTP` 替换为 `Page.WebDav`。
+- **实测**：服务层临时控制台 harness（FTP 管理员 CRUD/重命名/建目录、只读用户 550 拒绝与目录逃逸拒绝、错误密码 530；WebDAV Basic 认证/401 正确 realm/CRUD/MOVE/MKCOL、只读用户 403 与跨目录 404、匿名只读 GET 200 + PUT 403、API 原始配置校验、0.0.0.0 绑定提示）；Debug 界面冒烟：FTP/WebDAV 页面渲染、点击启动后分别用 ftplib/urllib 实际登录读写成功；单文件 Release 发布（`dotnet publish` 同 build.bat 参数）后 FTP/WebDAV 同样启动并连接成功。Debug 构建 0 警告 0 错误。
+
+## 踩过的坑（第十八轮补充）
+- **HttpListener 自带 Basic 模式会改写 401 头**：设置 `AuthenticationSchemes.Basic` 后 HTTP.sys 强制把 `WWW-Authenticate` 替换为 `Basic realm=""`；改为 `Anonymous` 并手动解析 `Authorization` 头 + 自定义 `PrincipalHttpContext` 注入 Principal，401 才能返回完整 `Basic realm="DaenEnv WebDAV"`。
+- **FubarDev 用户身份**：使用 `MemberValidationResult(MemberValidationStatus.AuthenticatedUser, IFtpUser)` 与 `IAccountInformation.User` 已过时且身份名会变成 anonymous；必须返回 `ClaimsPrincipal`（Name/HomePath/UserId/GroupId + 自定义 claims），文件系统工厂从 `IAccountInformation.FtpUser` 读取 claims。
+- **FTP 只读拒绝状态码**：只读包装器抛 `UnauthorizedAccessException` 会被 FtpServer 转成 501 Syntax error；应抛 `FubarDev.FtpServer.FileSystem.Error.FileUnavailableException`，客户端收到 550。
+- **FubarDev 传递依赖旧版 Newtonsoft.Json 9.0.1**：会触发 NU1903 漏洞警告，需显式引用 13.0.4 覆盖。
+- **WebDAV 监听 0.0.0.0**：`http://+:port/` 需要管理员权限或 `netsh http add urlacl`，普通权限下会 `HttpListenerException (5)`；127.0.0.1 与 localhost 无需管理员。
+- **FTP 默认端口 21 在 Windows 非管理员可绑定**，与 Linux 不同；默认配置仍用 127.0.0.1 避免暴露局域网。
+
+## 最新变更（第十九轮：FTP/WebDAV IPv6、WebDAV 访问路径、用户管理与复制示例）
+- **同时支持 IPv6（FTP / WebDAV）**：
+  - `FtpConfig` / `WebDavConfig` 新增 `BindIpv6`、`IFileServerService` 新增 `BindIpv6`；两个常用配置窗口监听地址下拉下新增“同时支持 IPv6”复选框与说明（复用 `Bind.Ipv6`）。
+  - FTP：`FtpService.ResolveServerAddress` 把配置映射为 FubarDev 的 ServerAddress：127.0.0.1/localhost + IPv6 → `localhost`（解析为 127.0.0.1 与 ::1）；0.0.0.0 或局域网 IP + IPv6 → `*`（监听所有 IPv4 与 IPv6）。
+  - WebDAV：`BuildListenerPrefixes` 按地址生成多个 HttpListener 前缀（127.0.0.1 + IPv6 追加 `http://[::1]:port<path>/`；局域网 IP 追加 `[::]`）；普通权限下 127.0.0.1 与 `[::1]` 均可监听。
+  - 页面“监听地址”字段在开启 IPv6 时显示“地址（同时支持 IPv6）”。
+- **WebDAV 自定义访问路径**：
+  - `WebDavConfig.PathPrefix` 默认 `/webdav`；`WebDavService.TryNormalizePathPrefix`（允许空→默认 /webdav、允许 `/` 根路径、仅字母数字 `- _ . ~`、多级用 `/` 分隔、拒绝 `..`）。
+  - 常用配置窗口新增“访问路径（URL 前缀）”；原始配置校验同步；连接 URL 变为 `http://host:port/webdav/`；页面详情新增“访问路径”字段。
+  - 新增 `PrefixStore` 包装 `DiskStore`：请求 URL 保留 `/webdav` 前缀（PROPFIND href / Destination 正确），委托 DiskStore 前剥离前缀，文件仍位于存储根目录而非 `root/webdav`。
+  - 实测默认 `/webdav`、自定义 `/files`、根路径 `/`、匿名只读、PROPFIND href 包含前缀、旧路径 404 均正确。
+- **用户管理增强（FTP / WebDAV 共用）**：
+  - 根目录统一以 Windows 风格显示（`\`、`\public`），服务层内部仍规范化为 `/public`；占位符与提示同步修改。
+  - 添加用户时输入用户名会自动把根目录设为 `\用户名`（用户手动修改根目录后不再覆盖）；编辑时保留原根目录。
+  - 根目录和用户名服务端仍做 `..`/非法字符/根目录逃逸校验。
+  - 右键菜单参考数据库用户管理扩展：复制用户名、复制密码、分隔线、修改密码、修改根目录、修改权限、启用/禁用账号（动态文案）、编辑用户、分隔线、删除用户；工具栏删除按钮与右键删除对 admin 禁用。
+  - `FileServerUtils.IsProtectedAdmin` 保护默认管理员 admin（用户名不区分大小写）禁止删除；`FtpService.RemoveUser` / `WebDavService.RemoveUser` 服务层同步拒绝并抛 `FileServer.Users.AdminProtected`；编辑 admin 时用户名输入框禁用（不可改名）。
+- **复制连接信息新增示例字段**：
+  - 复制文本新增 `示例：<带账号密码的地址>`（`FileServer.Copy.Example`）：WebDAV 为 `http://user:pass@host:port/webdav/6.gif`（按当前访问路径），FTP 为 `ftp://user:pass@host:port/`；账号取第一个启用用户，无启用用户时使用 `user:password` 占位；用户名密码做 URL 编码。
+- **验证**：服务层 harness 覆盖 FTP IPv6（`localhost` 双栈连接 ::1 登录读写、`*` 双栈 127.0.0.1 与 ::1 均可连接）、WebDAV IPv6（非管理员 `[::1]` 前缀访问 200）、路径前缀默认/自定义/根路径/匿名只读/PROPFIND href、admin 删除保护、`\public` 根目录规范化、原始配置含新字段；Debug 构建 0 警告 0 错误；界面截图确认 WebDAV 页面显示 `/webdav` 访问路径与 URL。
+
+## 踩过的坑（第十九轮补充）
+- **FubarDev FTP 双栈绑定**：ServerAddress 只接受单个地址/主机名，没有多地址配置；利用 `localhost` 在本机解析为 127.0.0.1 + ::1 实现回环双栈，利用 `*` 实现所有 IPv4 + IPv6 双栈（FubarDev MultiBindingTcpListener 内置支持）；局域网 IP 叠加 IPv6 时也会使用 `*`。
+- **WebDAV 路径前缀与 PROPFIND**：不能简单把请求 URL 剥离前缀再交给 NWebDav，否则 PROPFIND 返回的 href 会缺少 `/webdav/` 导致客户端挂载异常；用 `PrefixStore` 保留请求 URL、仅在调用 DiskStore 时剥离前缀。
+- **HttpListener 多前缀**：`http://127.0.0.1:port/path/` 与 `http://[::1]:port/path/` 可同时添加，非管理员在回环地址上可正常监听；`+` / `[::]` / 局域网 IP 仍需要管理员或 URL ACL。
+- **用户根目录显示风格**：界面显示用反斜杠 `\用户名`，服务层存储/校验保持正斜杠 `/用户名`，避免影响路径解析与已有配置。
+
+## 第十九轮补充修复（根目录自动跟随与复制格式）
+- **添加用户根目录自动跟随**：原实现用 `syncingRoot` 布尔值在 `rootBox.TextChanged` 中判断是否手动修改，WinUI 的 TextChanged 异步触发导致第一次自动赋值后就被误判为用户手动修改，只保留 `\1`。改为记录 `lastAutoRoot` 并与当前文本比对：程序赋值后文本等于 `lastAutoRoot` 不标记手动修改，用户真正输入不同内容才标记；已实测输入 `1234` 时根目录完整变为 `\1234`。
+- **复制连接信息格式调整**：去掉根目录/账号/说明行，固定为：
+  - `协议：...`、`地址：...`、`主机：...`、`端口：...`、`示例：<无账号地址>、<带账号密码地址>`
+  - WebDAV 示例：`http://host:port<访问路径>/文件名` 与 `http://用户名:密码@host:port<访问路径>/文件名`（用户名密码取第一个启用用户，无启用用户显示 `user:password`）
+  - FTP 示例：`ftp://host:port/` 与 `ftp://用户名:密码@host:port/`
+  - 新增语言键 `FileServer.Copy.ExampleFileName`（文件名/filename），已实测剪贴板输出符合格式。
+- **示例占位符修正**：复制连接信息的示例不再取真实账号密码，WebDAV/FTP 统一使用占位文案（`FileServer.Copy.ExampleAuth` = 用户名:密码，`FileServer.Copy.ExampleFileName` = 文件名）。
+- **滚动条遮挡启动按钮修复**：`FileServerPage` 的详情 StackPanel 增加右侧 16px 边距，给纵向滚动条预留空间，避免内容过高出现滚动条时覆盖右上角“启动/停止”按钮。
+
+## 最新变更（第二十轮：全页面滚动条避让、数据库监听 0.0.0.0 与配置项置顶）
+- **全页面纵向滚动条避让**：给所有可能被纵向滚动条覆盖的内容容器增加右侧留白：
+  - 主页面右侧详情区（Java / MySQL / PostgreSQL / Redis / FTP / WebDAV）右 margin 16；左侧版本列表内容右 margin 12；
+  - Java / MySQL / PostgreSQL / Redis 安装弹窗版本列表右 margin 12；
+  - MySQL / PostgreSQL / Redis / FTP / WebDAV 常用配置表单右 margin 12；
+  - 文件服务器用户管理等列表内容右 margin 12；MySQL / PostgreSQL 数据库、用户管理列表内容右 margin 12。
+  - 目的：滚动条出现时落在预留空隙，不遮挡右上角启动/停止按钮、安装按钮、下载按钮和输入框右边缘。
+- **数据库绑定 0.0.0.0**：`BindAddressHelper.GetOptions` 新增 `0.0.0.0` 选项（语言键 `Bind.Option.All`），MySQL / PostgreSQL / Redis 三个常用配置窗口的监听地址下拉均支持所有网卡；勾选“同时支持 IPv6”时仍按既有规则组合（如 `0.0.0.0,::` / `0.0.0.0 ::`，MySQL 5.7 回退 `::`）。
+- **监听地址置顶**：MySQL、PostgreSQL 常用配置窗口把监听地址 + IPv6 控件从表单底部移到最上方（Redis 原本就在最上方）。
+- Debug 构建 0 警告 0 错误。

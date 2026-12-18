@@ -107,6 +107,8 @@ public partial class App : Application
         var settings = SettingsService.Instance.Settings;
         LocalizationService.Instance.Initialize(settings);
         DownloadService.Instance.Initialize();
+        // 启动时检查 Redis 配置文件 requirepass 与本地保存密码是否一致（以配置文件为准）
+        RedisService.Instance.SyncPasswordsFromConfig();
 
         // ===== 托盘 =====
         _trayService = new TrayService();

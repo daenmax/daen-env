@@ -18,6 +18,7 @@ public sealed class SettingsWindow : Window
     private const double NavPaneWidth = 200;
 
     private readonly AppWindow _appWindow;
+    private readonly WindowIconHelper.IconHandles? _windowIcon;
     private readonly Grid _rootGrid;
     private readonly Grid _titleBar;
     private readonly TextBlock _titleText;
@@ -39,6 +40,7 @@ public sealed class SettingsWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
+        _windowIcon = WindowIconHelper.Apply(this);
 
         _rootGrid = new Grid();
         _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TitleBarHeight) });

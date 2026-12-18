@@ -26,8 +26,42 @@ public static class IconHelper
     public const string IconPostgreSqlResource = "DaenEnv.Assets.icons.ic_postgresql.png";
     public const string IconRedisResource = "DaenEnv.Assets.icons.ic_redis.png";
     public const string IconFtpResource = "DaenEnv.Assets.icons.ic_ftp.png";
-    public const string IconSftpResource = "DaenEnv.Assets.icons.ic_sftp.png";
+    public const string IconWebDavResource = "DaenEnv.Assets.icons.ic_webdav.png";
     public const string IconNginxSubResource = "DaenEnv.Assets.icons.ic_nginx_sub.png";
+
+    /// <summary>
+    /// 把内嵌的应用 ico 释放到缓存目录，供窗口任务栏图标（WM_SETICON）使用。
+    /// 每次启动与内嵌资源比对，避免升级换 logo 后继续使用旧缓存。
+    /// </summary>
+    public static string? EnsureAppIconExtracted()
+    {
+        try
+        {
+            var cacheDir = DataPathService.CacheDir;
+            Directory.CreateDirectory(cacheDir);
+            var icoPath = Path.Combine(cacheDir, "app.ico");
+
+            var assembly = Assembly.GetExecutingAssembly();
+            using var stream = assembly.GetManifestResourceStream(LogoIcoResource);
+            if (stream == null) return null;
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            var bytes = memory.ToArray();
+
+            var needsWrite = true;
+            if (File.Exists(icoPath))
+            {
+                var cached = File.ReadAllBytes(icoPath);
+                needsWrite = cached.Length != bytes.Length || !cached.AsSpan().SequenceEqual(bytes);
+            }
+            if (needsWrite) File.WriteAllBytes(icoPath, bytes);
+            return File.Exists(icoPath) ? icoPath : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     /// <summary>加载嵌入的 PNG 为 BitmapImage</summary>
     public static async Task<BitmapImage?> LoadEmbeddedBitmapAsync(string resourceName)

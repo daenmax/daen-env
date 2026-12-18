@@ -19,6 +19,7 @@ public static class DataPathService
     private const string LanguageDirName = "language";
     private const string CacheDirName = "cache";
     private const string UpdateDirName = "update";
+    private const string LogsDirName = "logs";
 
     /// <summary>当前数据根目录</summary>
     public static string DataRoot { get; private set; } = "";
@@ -32,6 +33,8 @@ public static class DataPathService
     public static string LanguageDir => Path.Combine(DataRoot, LanguageDirName);
     public static string CacheDir => Path.Combine(DataRoot, CacheDirName);
     public static string UpdateDir => Path.Combine(DataRoot, UpdateDirName);
+    /// <summary>日志目录（FTP / WebDAV 等进程内服务日志）</summary>
+    public static string LogsDir => Path.Combine(DataRoot, LogsDirName);
 
     /// <summary>数据目录指针所在的固定目录（不随自定义数据目录变化）</summary>
     public static string PointerDir => Path.Combine(
@@ -103,7 +106,7 @@ public static class DataPathService
     {
         foreach (var dir in new[]
                  {
-                     ConfigDir, TempDir, DownloadDir, LanguageDir, CacheDir, UpdateDir
+                     ConfigDir, TempDir, DownloadDir, LanguageDir, CacheDir, UpdateDir, LogsDir
                  })
         {
             try { Directory.CreateDirectory(dir); } catch { /* 忽略 */ }
