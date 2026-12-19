@@ -487,6 +487,7 @@
 - 使用 `预览/1.png` ~ `预览/30.png` 共 30 张截图，按内容重新编排（与文件名数字顺序无关），已校验 30 张全部被引用且文件存在；`预览/` 目录目前尚未加入 git 跟踪。
 - 新增英文版 `README_EN.md`（与中文版结构一致，同样引用全部 30 张截图）；两份 README 顶部互相添加语言切换链接。
 - 新增博客园推广文章 `blog-cnblogs.md`，按功能介绍顺序使用 30 张博客园在线图片直链（与 `预览/1.png`~`30.png` 一一对应）。
+- 中英文 README 补充“绿色便携 / Portable & Green”说明：所有配置与数据默认位于软件目录 `data`，无需安装、不创建启动项/计划任务/系统服务，仅在主动执行设默认 Java/hosts 等系统级操作时才修改对应系统设置。
 
 ## 最新变更（管理员模式拖放/文件夹选择修复、下载管理器网络信息）
 - **管理员模式文件夹选择修复**：新增 `Services/FolderPickerService.cs`，使用 Win32 `IFileOpenDialog`（`FOS_PICKFOLDERS`）替代 WinRT `FolderPicker`；`UiHelpers.PickFolderAsync` 改为调用该服务，解决管理员身份运行时点击“选择文件夹”无反应的问题（设置/数据/Java/数据库/FTP/WebDAV/建站/node包删除/Git身份等所有调用处一并生效）。

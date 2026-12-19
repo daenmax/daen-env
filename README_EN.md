@@ -16,6 +16,7 @@ DaenEnv is a desktop environment management tool for Windows developers. It prov
 - 🧰 **Utilities**: HOST file editor & backups, Git identities, local network proxy, port forwarding, port scan, port check, and `node_modules` cleanup.
 - 🎨 **Modern UI**: WinUI 3 with Acrylic/Mica backdrops, system/light/dark themes, and instant Chinese/English switching.
 - 📦 **Ready to run**: Self-contained single-file release, portable; tray support, built-in app updates and a download manager.
+- 🟢 **Portable & green**: All settings and data are stored in the `data` folder next to the executable by default; no installation, startup entries, scheduled tasks or Windows services are created, and deleting the folder removes everything.
 
 ---
 
@@ -245,6 +246,15 @@ Supports **Reverse Proxy** and **Static Website** sites, automatically generatin
 4. Closing the window lets you choose **Hide to tray** or **Exit**. The tray context menu supports show/hide, settings, about and exit.
 
 > Operations that modify `JAVA_HOME`, system hosts or other sensitive settings prompt to restart as administrator and continue the pending action after elevation.
+
+---
+
+## 🟢 Portable & Green
+
+- **Everything stays in the app folder**: by default, settings, cache, downloaded files, database / file server / Nginx data and logs are all stored in the `data` folder next to the executable, without scattering files elsewhere in the system.
+- **Fully portable**: no installer is required, and no startup entries, scheduled tasks or Windows services are created; no registry configuration is written. Exit the app from the tray and delete the whole folder to clean up completely.
+- **System changes only on request**: system-level actions such as Set as default Java (writing `JAVA_HOME` / `Path`), editing the system hosts file or syncing site hosts only run when you explicitly trigger them, after the elevation prompt.
+- To store data on another drive, change and migrate the data directory in **Settings → Data**; in that case only a data-directory pointer is kept at `%LocalAppData%\DaenEnv\datadir.txt`.
 
 ---
 
