@@ -15,7 +15,7 @@ public static class IconHelper
     public const string IconJavaResource = "DaenEnv.Assets.icons.ic_java.png";
     public const string IconDatabaseResource = "DaenEnv.Assets.icons.ic_database.png";
     public const string IconFileServerResource = "DaenEnv.Assets.icons.ic_fileserver.png";
-    public const string IconNginxResource = "DaenEnv.Assets.icons.ic_nginx.png";
+    public const string IconWebServerResource = "DaenEnv.Assets.icons.ic_webserver.png";
     public const string IconUtilitiesResource = "DaenEnv.Assets.icons.ic_utilities.png";
 
     // ===== 侧边栏二级分类图标（嵌入资源） =====
@@ -28,6 +28,7 @@ public static class IconHelper
     public const string IconFtpResource = "DaenEnv.Assets.icons.ic_ftp.png";
     public const string IconWebDavResource = "DaenEnv.Assets.icons.ic_webdav.png";
     public const string IconNginxSubResource = "DaenEnv.Assets.icons.ic_nginx_sub.png";
+    public const string IconSiteResource = "DaenEnv.Assets.icons.ic_site.png";
 
     /// <summary>
     /// 把内嵌的应用 ico 释放到缓存目录，供窗口任务栏图标（WM_SETICON）使用。

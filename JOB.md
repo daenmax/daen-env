@@ -368,3 +368,102 @@
 - **数据库绑定 0.0.0.0**：`BindAddressHelper.GetOptions` 新增 `0.0.0.0` 选项（语言键 `Bind.Option.All`），MySQL / PostgreSQL / Redis 三个常用配置窗口的监听地址下拉均支持所有网卡；勾选“同时支持 IPv6”时仍按既有规则组合（如 `0.0.0.0,::` / `0.0.0.0 ::`，MySQL 5.7 回退 `::`）。
 - **监听地址置顶**：MySQL、PostgreSQL 常用配置窗口把监听地址 + IPv6 控件从表单底部移到最上方（Redis 原本就在最上方）。
 - Debug 构建 0 警告 0 错误。
+
+
+## 最新变更（第二十一轮：Web 服务器分类、Nginx 与建站模块）
+- **侧边栏与图标**：一级分类“Nginx”改名“Web 服务器”（`Menu.WebServer`，英文 Web Server），图标换为新素材 `ic_webserver.png`；下挂两个二级项：`Nginx`（`ic_nginx_sub.png`，已同步为素材中的新版图标）与 `建站`（`ic_site.png`，来自 `素材/侧边栏/二级分类/建站_64.png`）。`MainWindow` 接入 `nginx` / `site` 两个页面及语言刷新、激活刷新。
+- **web.json 目录**：新增 `Models/NginxModels.cs`、`Services/WebCatalogService.cs`（`remote/web.json` 拉取、代理/加速、按 `data/cache/web.json` 缓存）。
+- **Nginx 服务** `Services/NginxService.cs` + `Services/NginxConfigBuilder.cs`：
+  - 安装：解压 zip 到 `<安装根目录>\<版本>`，备份原 `conf/nginx.conf` 为 `nginx.conf.daenenv.bak`，写入托管主配置（`error_log logs/error.log info;`、`include daen-env/sites.inc;`），初始化 `conf/daen-env/sites.json`、`sites/`、`sites.inc`、`html/`；已有安装若缺少 include 会自动在 http 块末尾注入一次并备份。
+  - 启动/停止：`nginx.exe -p <安装路径>/ -c conf/nginx.conf`，启动前自动 `nginx -t`；停止优先 `-s quit` → `-s stop` → 结束进程；**单实例约束**：启动某版本前自动停止其他已安装且正在运行的 Nginx 实例（`StopOtherInstancesCoreAsync`）。`ExitApplication` 在 `KeepServicesRunningOnExit=false` 时同步停止 Nginx。
+  - 主配置编辑：`SaveMainConfigTextAsync` 写盘 → `nginx -t` → 运行中 `-s reload`，失败回滚。
+  - 日志读取复用 `FileServerLog.ReadTail`；卸载前自动停止并清理该实例的 hosts 同步项。
+  - 依赖设置新增 `AppSettings.NginxInstallDir`（默认 `Extensions\Nginx`），设置-数据页新增 Nginx 安装目录卡片。
+  - 提权重启恢复新增 `install-nginx` 待办；启动时后台加载 web.json。
+- **建站（站点）服务**：站点数据完全按 Nginx 安装实例隔离，存放在 `<安装路径>\conf\daen-env\sites.json`，每个站点一个独立 `<id>.conf`；`sites.inc` 只 include 启用中的站点。所有变更（增/改/删/启停/复制/Location 保存/主配置保存）都要求对应 Nginx 已启动（服务层抛 `Nginx.NotRunning`，UI 弹窗可直接启动 Nginx）；写入后统一 `nginx -t` + `-s reload`，失败自动回滚全部托管文件（含 `nginx.conf`、`sites.json`、`sites/*.conf`、`sites.inc`）与 hosts。
+  - 模型 `NginxSite` / `NginxLocation`：支持入口 IP/域名（多域名）、同步 hosts、IPv6、端口、匹配/监听路径、转发地址、HTTP/WebSocket、超时、根目录/首页、状态、备注；类目 `NginxSiteKind`、`NginxProxyType`、`NginxLocationType`、`NginxRootMode` 等全部枚举/常量集中管理。
+  - 反向代理自动生成 `proxy_http_version 1.1`、`proxy_set_header Host $http_host;`、`proxy_redirect off;`、`X-Real-IP`、`REMOTE-HOST`、`X-Forwarded-For`、`X-Forwarded-Proto`、`Connection ""`；WebSocket 额外生成 `Upgrade $http_upgrade` 与 `Connection "upgrade"`，并生成 connect/send/read 超时。
+  - 静态网站 server 级 `root` + `index`；监听路径非 `/` 时生成 `alias` location；子 Location 支持静态文件（无/root/alias + try_files）、反向代理、重定向（301/302）、自定义完整 location 原文；JSON 中保存结构化字段，渲染时写入站点独立 conf。
+  - hosts 同步：扫描所有已安装 Nginx 实例中“启用 + 域名模式 + 勾选同步 HOST”的站点，写入带 `# DaenEnv-Nginx:<安装路径>|<站点ID>` 标记的行；删除/停用/取消同步自动清理；无权限写入时返回提示但不影响配置保存。
+- **界面**：
+  - `Views/NginxPage.cs`：已安装列表（含站点数徽章、安装按钮）、版本详情（状态/站点数/端口/配置/日志/站点目录/来源）、启动/停止、卸载（运行中禁用）、编辑主配置、查看日志、重载配置、前往建站、打开目录。
+  - `Views/NginxInstallDialog.cs`：下载/已下载/安装/重新下载 + 自动安装与提权安装。
+  - `Views/NginxToolWindows.cs`：主配置编辑窗口、日志窗口；`Views/NginxUiHelpers.cs`：错误映射、IP 下拉（127.0.0.1 / 局域网 IP / 0.0.0.0，可编辑手输）、通用配置查看窗口。
+  - `Views/SitePage.cs`：顶部 Nginx 实例选择（按实例隔离站点数据）、未安装/未运行提示与一键启动、横向 Tab（反向代理/静态网站）、站点列表、右键菜单（编辑、Location 管理、查看配置文件、启停、复制站点、复制访问地址、复制转发地址/根目录、打开配置目录、重载 Nginx、删除）。
+  - `Views/SiteEditDialog.cs`：域名/IP 切换（IP 默认，下拉 127/LAN/0.0.0.0；域名多行输入 + 同步 HOST 复选框）、IPv6、端口、匹配/监听路径、转发地址/类型/超时或根目录/首页/超时、状态、备注；保存调用服务校验/重载，错误显示在弹窗内。
+  - `Views/SiteLocationWindow.cs` + `Views/LocationEditDialog.cs`：Location 列表子窗口（添加/编辑/复制/上移/下移/删除/查看站点配置）；添加弹窗右上角“自定义 location”切换完整配置输入；顶部预设“SPA 前端路由”（`/` + 静态文件 + 无 + `$uri $uri/ /index.html`）与“代理后端”（`/prod-api/` + `http://127.0.0.1:8080/`）；表单按类型动态显示目录指向/目录/try_files/转发地址/重定向地址与状态码。
+- **实测**：
+  - 服务层控制台 harness 实测通过：安装 1.31.11、扫描、启动、安装第二实例启动时自动停止第一实例、反向代理/WebSocket/静态站点+多 Location、自定义 location、非法配置校验失败回滚（元数据/conf 均恢复且 Nginx 继续运行）、启停 include 更新、复制、删除、主配置校验、停止卸载。
+  - 用真实 Nginx 1.31.11 运行生成的配置，验证静态首页/SPA 回退、alias、301 重定向、自定义 location、反向代理及请求头（Host/X-Real-IP/REMOTE-HOST/X-Forwarded-For/X-Forwarded-Proto）均正确。
+  - 双语文案 932 个键两边完全一致，无缺失 `Tr` 键；Debug 构建 0 警告 0 错误；Release 单文件发布成功并截图确认 Web 服务器分类/图标/Nginx 页面/建站页面渲染正常。
+
+## 踩过的坑（第二十一轮补充）
+- **可编辑 ComboBox 的 Text**：`IsEditable=true` 时选中后 `Text` 取的是选中项 `Content`，如果 Content 带说明文字（如“127.0.0.1（仅本机）”）会把整段当 IP 提交；下拉项显示纯 IP，`GetComboValue` 优先校验 `IPAddress.TryParse(Text)` 再回退 `Tag`。
+- **旧安装注入 include**：手动装好的 Nginx 默认 `conf/nginx.conf` 末尾是 http 块的 `}`，用 `LastIndexOf('}')` 前插入 `include daen-env/sites.inc;` 并备份原文件；新安装直接写托管基础配置，避免默认 80 server 与站点冲突。
+- **Nginx include 相对路径**：include 路径相对 `conf/` 目录解析，因此使用 `include daen-env/sites.inc;`（文件在 `conf/daen-env/sites.inc`），并且 `sites.inc` 内继续写 `include daen-env/sites/<id>.conf;`。
+- **静态站点基础 location 冲突**：原先为根路径额外生成 `location / { try_files ...; }`，添加 SPA 预设（同样 `/`）会产生重复 location；改为 root/index 放在 server 级，仅在监听路径非 `/` 时生成 alias location。
+- **Nginx 启动方式**：Windows 下直接启动 nginx.exe 不会像 Linux 那样自动后台化，C# 中 `Process.Start` 后不要等待退出，也不要对其 stdout/stderr 管道 `ReadToEnd`；验证/信号（`-t`/`-s`）命令短生命周期可捕获输出。停止用 `-s quit`，失败回退 `-s stop`/结束进程。
+- **hosts 换行比较**：比较是否变化前先把原 hosts 统一成 CRLF 再比较，避免每次保存都触发无意义的 hosts 写盘（无管理员权限时会误报同步失败）。
+- **旧构建锁文件**：若旧版 `build\DaenEnv.exe` 正在运行，`build.bat` 复制产物会因文件占用失败；需要先退出旧实例再运行构建脚本。
+
+
+## 修复（Nginx 下载完成后自动安装不生效）
+- **原因**：Nginx 安装弹窗原来的自动安装依赖弹窗内的 `_autoInstallPending` 集合 + `DispatcherQueueTimer` 刷新触发；当下载在弹窗关闭后完成（或界面刷新定时器未触发）时，待安装状态随弹窗丢失，导致只下载不安装。其他模块同样是弹窗内状态，若关闭弹窗也会如此。
+- **修复**：`NginxInstallDialog` 改为在 `DownloadService.Enqueue(..., onCompleted)` 中注册下载完成回调 `AutoInstallFromDownloadAsync`；自动安装逻辑独立于弹窗生命周期与界面定时器，弹窗关闭后仍会继续安装，成功刷新 Nginx 页面并发送托盘通知；需要管理员权限时切回 UI 线程弹提权提示，失败时弹错误框。手动安装前增加 `_installingStatus` 防重复触发；移除旧的 `_autoInstallPending` / `TryAutoInstall` 逻辑。
+- **文案**：设置-自动安装说明改为“适用于 Java / MySQL / PostgreSQL / Redis / Nginx”。
+- **实测**：复现验证（新版 `build\DaenEnv.exe`）：在安装弹窗点击下载 Nginx 1.28.3 后立即关闭弹窗，下载完成后自动解压并安装到 `D:\Program Files\Nginx\1.28.3`；弹窗保持打开时自动安装同样正常。测试后已清理 1.28.3/1.30.9 测试安装与临时文件。
+
+
+## 最新变更（第二十二轮：常用功能全部模块 + 页面内右侧纵向二级菜单）
+- **导航结构重构**：侧边栏只保留一级分类（Java / 数据库 / 文件服务器 / Web 服务器 / 常用功能），点击一级分类直接进入该分类页面（记住上次访问的二级页，默认第一个）；所有二级菜单改为页面内右侧纵向菜单（`Views/CategoryShell.cs`，左侧内容 + 右侧 152px 卡片菜单，选中项强调色高亮，支持图标与语言切换刷新）。`MainWindow` 改为按分类缓存 `CategoryShell`，`CurrentPageTag` 仍保留原叶子标识以兼容提权恢复。
+- **HOST**：`Services/HostsService.cs` + `Views/HostsPage.cs`。展示系统 hosts 路径/内容（只读等宽文本框）、打开目录/复制路径；备份目录为 `data/hosts`，备份文件名 `hosts_备份名字`（名字必填、校验非法字符/长度/重名）；支持新建备份、列表、查看内容、复制路径、删除、恢复；恢复时若当前进程不可写 hosts 会自动走提权重启恢复（`restore-hosts` pending action，`App.RestoreFromElevationAsync` 执行并刷新页面）。
+- **Git 身份**：菜单文案改名“Git身份”（`Page.GitIdentity`），`Services/GitIdentityService.cs` + `Views/GitIdentityPage.cs`：
+  - 身份档案保存于 `data/config/git-identities.json`，支持添加/编辑/删除/复制姓名邮箱；切换全局身份使用 `git config --global user.name/user.email`。
+  - SSH 密钥管理：扫描 `~/.ssh` 下 `.pub` 对应密钥对，调用 `ssh-keygen` 生成 ed25519/rsa(4096) 密钥（名称/类型/注释/可选密码短语/可选 Host 映射），支持复制公钥、查看公钥、复制私钥路径、配置 Host（写入/更新 `~/.ssh/config` 中带 `# >>> DaenEnv SSH key: <name> >>>` 标记的托管块，删除密钥时清理）、删除密钥。
+  - 项目身份：拖入项目文件夹或选择文件夹，通过 `git -C folder rev-parse` 识别仓库，读取 `--local user.name/email` 与全局配置，显示“全局身份/私有身份”及生效值；下拉可切换为全局（清除本地 user.name/email）或任一身份档案（写入本地配置），未匹配本地配置时提供“保持当前本地配置”。
+- **代理（本地 HTTP/Socks5 代理）**：`Services/LocalProxyService.cs` + `Views/LocalProxyPage.cs`。横向 Tab HTTP/Socks5，多配置持久化到 `data/config/localproxy.json`，每条可独立启停/重启/编辑/复制/删除；支持监听地址（127/局域网/0.0.0.0）、客户端认证（HTTP Basic 407 / SOCKS5 RFC1929）、上级代理（HTTP CONNECT 或 SOCKS5，含上级认证）；HTTP 代理支持普通请求与 CONNECT 隧道，SOCKS5 支持 CONNECT；右键菜单含启停/重启/编辑/复制配置/复制连接地址/带凭据地址/监听地址/用户名/密码/删除。
+- **端口转发**：`Services/PortForwardService.cs` + `Views/PortForwardPage.cs`。支持 TCP/UDP 规则（监听地址、监听端口、协议、转发地址、转发端口、备注、显示日志），规则持久化到 `data/config/portforward.json`；TCP 双向转发、UDP 会话映射与 2 分钟空闲清理；勾选“显示日志”的规则在内存中保留最近 400 行（不持久化，退出清空），页面底部日志卡片实时刷新并可清空；右键菜单含启停/重启/编辑/复制/复制监听地址/复制目标/清空日志/删除。
+- **端口扫描**：`PortToolsService.ScanAsync` + `Views/PortScanPage.cs`。支持 IP 或域名（DNS 解析，优先 IPv4）、端口范围、单端口超时，256 并发 worker 扫描，进度条/已扫描数，可停止；结果展示开放端口与常见服务名，右键复制端口/主机:端口。
+- **端口检测**：`PortToolsService.GetPortUsage`（P/Invoke `GetExtendedTcpTable`/`GetExtendedUdpTable`，解析 IPv4/IPv6 TCP/UDP 表）+ `Views/PortCheckPage.cs`。检测端口占用，展示协议/本地地址/状态/PID/进程名/进程路径/启动时间/内存，支持结束进程（含子进程树）并自动复检；右键复制 PID/路径/地址；进程路径无权限时显示权限不足。
+- **node_modules 删除**：`Services/NodeModulesService.cs` + `Views/NodeModulesPage.cs`。支持拖入 node_modules 或包含它的项目文件夹；不依赖 npm/rimraf，内置 .NET 递归删除：`\?\` 扩展路径支持超长路径、清除只读属性、重命名/联接点仅删链接不递归目标、失败重试并明确报告错误项，进度显示当前路径；页面含方案说明、确认弹窗、取消删除。
+- **其他**：`DataPathService` 新增 `HostsDir`；`App.ExitApplication` 退出时停止本地代理与端口转发；`NginxUiHelpers.DescribeError` 扩展为通用服务层语言键映射（支持所有 `Xxx.*` 键）；双语文案新增约 300 个键，当前中英各 1233 个键完全一致。
+- **实测**：服务层 harness 全通过——NodeModules 长路径/只读/嵌套删除；Hosts 备份命名/列表/删除/重名校验；端口检测 P/Invoke（PID/地址/端口字节序/LISTEN 状态）、端口扫描 IP/域名；Git 身份档案 CRUD、临时仓库本地身份切换与回退、ssh-keygen 创建密钥+Host 配置+删除（并恢复原 `~/.ssh/config`）；端口转发 TCP/UDP 回显与内存日志；本地代理 HTTP 直连/CONNECT/认证 407/上级 HTTP 链/上级 SOCKS5 链/SOCKS5 直连与 RFC1929 认证全部通过。Debug 构建 0 警告 0 错误；Release 单文件发布并截图确认右侧纵向菜单、HOST/Git身份/代理/端口转发/端口扫描/端口检测/node_modules 页面及代理添加弹窗正常渲染。
+
+## 踩过的坑（第二十二轮补充）
+- **右侧菜单按钮可访问性**：`Button.Content` 为 `StackPanel` 时自动化树拿不到名称，需设置 `AutomationProperties.SetName(button, text)` 并在语言切换时更新；选中态显式给内部 `TextBlock` 设置白色前景，避免 `AccentButtonStyle` 下文字颜色不跟随。
+- **可编辑 ComboBox / 错误映射**：`NginxUiHelpers.DescribeMessage` 改为通用键检测（`Xxx.Yyy` 形式且不含空格/路径分隔符才尝试翻译），新增模块的错误键无需重复写映射。
+- **NodeModules 根目录删除**：递归函数只删子项，需在递归后额外 `Directory.Delete(rootExt, false)` 并验证 `Directory.Exists(rootExt)` 才能判定成功；否则会误报 `DeleteIncomplete`。
+- **端口检测字节序**：`MIB_TCPROW_OWNER_PID` 的 `dwLocalPort` 为网络字节序低 16 位，需交换字节；本地地址用 `BitConverter.GetBytes(rawAddr)` 还原；已实测 127.0.0.1:18300 匹配自身 PID。
+- **SSH 测试隔离**：测试生成密钥/写入 `~/.ssh/config` 前先备份原配置字节，删除测试密钥后恢复原配置，避免污染用户环境。
+
+
+## 修复（侧边栏范围纠正）
+- 只有“常用功能”使用页面内右侧纵向二级菜单，侧边栏中的“常用功能”为单个可点击一级项；
+- 恢复 Java / 数据库 / 文件服务器 / Web 服务器的侧边栏可展开二级菜单（OpenJDK/Oracle/Azul、MySQL/PostgreSQL/Redis、FTP/WebDAV、Nginx/建站），内容区直接显示对应页面，不再显示右侧纵向菜单。
+- 修复右侧菜单选中项文字不可见：不使用 `AccentButtonStyle`（其背景会被本地 transparent 覆盖），改为直接设置选中背景 `AccentFillColorDefaultBrush` 与白色前景。
+
+- 常用功能右侧二级菜单改为复用设置窗口的 NavigationView 风格（字体图标 + 左侧选中指示条 + 原生悬停/选中背景），位置仍在页面右侧，宽度 168。
+
+
+## 修复与体验优化（常用功能细节）
+- **列表行样式**：`NginxUiHelpers.StyleListRow` 统一给常用功能页列表行增加浅色背景、边框与悬停高亮（HOST 备份、Git 身份/SSH 密钥、网络代理、端口转发、端口扫描结果、端口检测结果）。
+- **HOST 可编辑**：hosts 文本框改为可编辑并新增“保存”按钮；`HostsService.WriteHostsText` 统一 CRLF 保存，无写入权限时通过 `save-hosts` pending action 提权重启后保存；支持直接编辑/刷新/备份/恢复。
+- **Git 身份合并密钥创建**：添加身份弹窗默认勾选“自动创建并关联 SSH 密钥”，填写姓名/邮箱及密钥参数后保存时自动调用 ssh-keygen 生成并关联密钥（密钥名可留空自动根据邮箱生成）；编辑身份可关联已有密钥或勾选创建新密钥替换；SSH 卡片移除独立创建按钮，仅保留密钥管理。
+- **代理改名“网络代理”+日志窗口**：`Page.Proxy` 中文改为“网络代理”；`LocalProxyService` 新增内存日志（仅日志窗口打开期间记录：请求、认证、直连/上级代理、CONNECT 结果），右键菜单“查看日志”打开 `LocalProxyLogWindow`，关闭窗口调用 `DisableLogging` 停止输出并清空内存日志。
+- **端口转发日志改为右键“查看日志”**：移除模型 `ShowLog` 与添加/编辑弹窗中的日志控件、移除页面底部日志卡片；`PortForwardService` 仅在 `PortForwardLogWindow` 打开期间记录内存日志，关闭窗口停止输出并清空；右键菜单新增“查看日志”。
+- **端口检测**：进程路径移到所有字段最下方，使用两列 Grid + `TextWrapping.Wrap` 保证长路径自动换行不撑破布局。
+- **node_modules删除** 菜单改名“node包删除”（en: Delete node packages）。
+- 实测：日志服务 harness 验证代理/转发日志开启、输出、关闭后停止输出并清空内存日志均通过；Debug 构建 0 警告 0 错误；中英 1252 键一致；Release 单文件已更新 `build\DaenEnv.exe`。
+
+
+## 最新变更（Git 身份按文件模型重构）
+- **数据来源**：新增 `Services/GitConfigFile.cs`（直接读写 `.gitconfig` / `.git\config` 的 section，保留其他 section/注释/顺序）与 `Services/SshConfigFile.cs`（解析/增删改 `~/.ssh/config` Host 块，保留原有注释与额外指令）。
+- **Git 身份列表**：`GitIdentityService` 重写。读取 `~/.gitconfig` `[user]` 的 name/email/HostName；解析 `~/.ssh/config` 每个 Host 块的 `Host`/`HostName`/`User`/`IdentityFile`，并读取 `IdentityFile + .pub` 末尾注释中的邮箱作为身份邮箱；列表展示 用户名、邮箱、HostName/Host、密钥文件与默认标识。默认判断：优先匹配 `[user]` 的 HostName；旧配置没有 HostName 时在相同 name+email 的身份中任选第一个展示为默认（不自动改写配置）。
+- **设为默认**：写入 `~/.gitconfig` 的 `name`、`email` 并额外写入 `HostName = <HostName>`（Git 忽略该键，仅用于区分同用户名/邮箱的不同平台身份）。
+- **新增身份**：新增弹窗可选择“创建新的 SSH 公私钥”（可自定义密钥文件名，或留空按邮箱生成，邮箱写入公钥注释）或“关联已有 SSH 公私钥”；保存时写入 `~/.ssh/config` Host 块（Host/HostName/User/IdentityFile/PreferredAuthentications）。
+- **修改 / 删除身份**：修改用户名/邮箱/Host 别名/HostName/关联密钥；改邮箱会同步更新公钥文件末尾注释；若修改的是当前默认身份会同步更新 `~/.gitconfig`；删除身份只移除对应 ssh config 块，不删除密钥文件。
+- **SSH 公私钥**：恢复独立列表与“创建密钥”按钮（自定义文件名、类型、注释、密码短语）；删除密钥同时移除引用它的 ssh config 块。
+- **项目身份**：直接读取项目 `.git\config`（支持 `.git` 为 gitdir 文件）；`[user]` 为空/缺失显示全局身份，否则显示私有身份与本地/全局值；下拉选择 `使用全局身份` 或任一 Git 身份后点击“保存”：私有身份写入 `[user] name/email` 并在缺失时补充 `signingkey =`，全局身份清除本地 name/email，保留其他 section。
+- **验证**：使用真实用户 `.gitconfig`/`.ssh/config` 只读验证解析出 3 个身份（gitee/github/gitlab）、默认 gitee、2 把密钥及测试项目 `D:\code\fnnas\fn-daen-edgeone-dnspod - 副本` 的私有身份 JeWang/sdjewang@chinaums.com 并匹配 172.16.111.14；临时 profile 全流程验证创建自定义文件名密钥、创建/关联密钥新增身份、写入 HostName 默认身份并保留其他 gitconfig section、修改身份同步公钥注释、项目私有/全局切换（保留 remote/core 等 section 与 signingkey）、删除身份保留密钥、删除密钥清理引用块，全部通过。Debug 构建 0 警告 0 错误；中英 1288 键一致；Release 已更新 `build\DaenEnv.exe` 并截图确认页面展示真实 3 个身份/默认标识。
+
+- Git 优化：SSH 创建密钥时邮箱（公钥注释）改为必填并校验邮箱格式（服务层强制）；添加 Git 身份弹窗默认选择“关联已有 SSH 公私钥”（已有密钥带邮箱时自动填充并锁定邮箱输入）。

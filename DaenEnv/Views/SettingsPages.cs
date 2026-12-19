@@ -635,6 +635,13 @@ internal static class SettingsPages
             value => { settings.RedisInstallDir = value; SettingsService.Instance.Save(); },
             () => RedisService.DefaultInstallDir);
 
+        AddDbInstallDirCard(
+            "Settings.Data.NginxDir", "Settings.Data.NginxDir.Sub",
+            "Nginx",
+            () => settings.NginxInstallDir,
+            value => { settings.NginxInstallDir = value; SettingsService.Instance.Save(); },
+            () => NginxService.DefaultInstallDir);
+
         void AddDbInstallDirCard(
             string titleKey, string subKey, string displayName,
             Func<string> getStored, Action<string> setStored, Func<string> getDefaultDir)

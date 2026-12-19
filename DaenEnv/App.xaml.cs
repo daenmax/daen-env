@@ -128,6 +128,7 @@ public partial class App : Application
         // ===== 后台加载 java.json / db.json 与检查更新 =====
         _ = JavaService.Instance.EnsureCatalogLoadedAsync();
         _ = DbCatalogService.Instance.EnsureCatalogLoadedAsync();
+        _ = WebCatalogService.Instance.EnsureCatalogLoadedAsync();
         UpdateService.Instance.ShowPendingResultIfAny();
         _ = Task.Run(UpdateService.Instance.RunStartupCheckAsync);
     }
@@ -240,12 +241,27 @@ public partial class App : Application
                     await MySqlService.Instance.StopAllRunningServicesAsync();
                     await PostgreSqlService.Instance.StopAllRunningServicesAsync();
                     await RedisService.Instance.StopAllRunningServicesAsync();
+                    await NginxService.Instance.StopAllRunningServicesAsync();
                 }).GetAwaiter().GetResult();
             }
         }
         catch
         {
             // 停止服务失败不阻塞退出
+        }
+
+        // 进程内本地代理 / 端口转发随程序退出一起停止
+        try
+        {
+            Task.Run(async () =>
+            {
+                await LocalProxyService.Instance.StopAllAsync();
+                await PortForwardService.Instance.StopAllAsync();
+            }).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // 忽略
         }
 
         try { _activationRegistration?.Unregister(null); } catch { /* 忽略 */ }
@@ -371,6 +387,8 @@ public partial class App : Application
                 await JavaService.Instance.EnsureCatalogLoadedAsync();
             else if (state.PendingAction is "install-mysql" or "install-postgresql" or "install-redis")
                 await DbCatalogService.Instance.EnsureCatalogLoadedAsync();
+            else if (state.PendingAction == "install-nginx")
+                await WebCatalogService.Instance.EnsureCatalogLoadedAsync();
 
             await Task.Delay(500);
 
@@ -553,6 +571,71 @@ public partial class App : Application
                         await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
                             LocalizationService.Tr("Redis.Install.SuccessTitle"),
                             string.Format(LocalizationService.Tr("Redis.Install.SuccessMessage"), version));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"),
+                            ex.Message);
+                    }
+                    break;
+                }
+                case "install-nginx":
+                {
+                    if (state.PendingArgs.Count < 2) return;
+                    var version = state.PendingArgs[0];
+                    var installRoot = state.PendingArgs[1];
+                    try
+                    {
+                        var download = NginxService.Instance.FindDownload(version);
+                        if (download == null) throw new InvalidOperationException("Version not found in web.json.");
+                        var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
+                        if (!File.Exists(tempZip)) throw new FileNotFoundException("Downloaded zip not found.", tempZip);
+                        await NginxService.Instance.InstallAsync(version, tempZip, installRoot);
+                        RunOnUi(() => _mainWindow?.RefreshNginxPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Nginx.Install.SuccessTitle"),
+                            string.Format(LocalizationService.Tr("Nginx.Install.SuccessMessage"), version));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"),
+                            ex.Message);
+                    }
+                    break;
+                }
+                case "save-hosts":
+                {
+                    if (state.PendingArgs.Count < 1) return;
+                    try
+                    {
+                        var content = Encoding.UTF8.GetString(Convert.FromBase64String(state.PendingArgs[0]));
+                        HostsService.Instance.WriteHostsText(content);
+                        RunOnUi(() => _mainWindow?.RefreshHostsPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Hosts.SavedTitle"),
+                            LocalizationService.Tr("Hosts.SavedMessage"));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"), ex.Message);
+                    }
+                    break;
+                }
+                case "restore-hosts":
+                {
+                    if (state.PendingArgs.Count < 1) return;
+                    var backupPath = state.PendingArgs[0];
+                    try
+                    {
+                        HostsService.Instance.RestoreBackupToHosts(backupPath);
+                        RunOnUi(() => _mainWindow?.RefreshHostsPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Hosts.Backup.RestoreSuccessTitle"),
+                            string.Format(LocalizationService.Tr("Hosts.Backup.Restored"),
+                                Path.GetFileName(backupPath)));
                     }
                     catch (Exception ex)
                     {

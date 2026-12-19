@@ -130,6 +130,9 @@ public sealed class AppSettings
     /// <summary>Redis 安装根目录（留空 = 默认 exe 同级 Extensions\Redis）</summary>
     public string RedisInstallDir { get; set; } = "";
 
+    /// <summary>Nginx 安装根目录（留空 = 默认 exe 同级 Extensions\Nginx）</summary>
+    public string NginxInstallDir { get; set; } = "";
+
     // ===== 窗口状态 =====
 
     public double WindowWidth { get; set; } = DefaultWindowWidth;

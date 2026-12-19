@@ -22,6 +22,7 @@ public sealed class MainWindow : Window
 {
     private const int TitleBarHeight = 48;
     private const double NavigationPaneWidth = 224;
+    private const string UtilitiesCategoryId = "utilities";
 
     private readonly AppWindow _appWindow;
     private readonly WindowIconHelper.IconHandles? _windowIcon;
@@ -39,14 +40,28 @@ public sealed class MainWindow : Window
     private Border _downloadBadge = null!;
     private TextBlock _downloadBadgeText = null!;
 
+    private readonly List<MenuGroup> _menuGroups = GetMenuDefinition();
+    private readonly Dictionary<string, NavigationViewItem> _categoryNavigationItems = new();
     private readonly Dictionary<string, NavigationViewItem> _leafNavigationItems = new();
     private readonly Dictionary<string, NavigationViewItem> _leafParentGroups = new();
+    private readonly Dictionary<string, string> _categoryByLeafTag = new();
+    private readonly Dictionary<string, string> _lastLeafByCategory = new();
+    private readonly Dictionary<string, CategoryShell> _categoryShells = new();
     private readonly Dictionary<string, JavaPage> _javaPages = new();
     private MySqlPage? _mySqlPage;
     private PostgreSqlPage? _postgreSqlPage;
     private RedisPage? _redisPage;
     private FileServerPage? _ftpPage;
     private FileServerPage? _webDavPage;
+    private NginxPage? _nginxPage;
+    private SitePage? _sitePage;
+    private HostsPage? _hostsPage;
+    private GitIdentityPage? _gitIdentityPage;
+    private LocalProxyPage? _localProxyPage;
+    private PortForwardPage? _portForwardPage;
+    private PortScanPage? _portScanPage;
+    private PortCheckPage? _portCheckPage;
+    private NodeModulesPage? _nodeModulesPage;
     private DispatcherQueueTimer? _pulseTimer;
     private bool _pulseOn;
     private bool _closeDialogShowing;
@@ -96,6 +111,24 @@ public sealed class MainWindow : Window
                 _ftpPage?.RefreshNow();
             else if (CurrentPageTag == "webdav")
                 _webDavPage?.RefreshNow();
+            else if (CurrentPageTag == "nginx")
+                _nginxPage?.RefreshNow();
+            else if (CurrentPageTag == "site")
+                _sitePage?.RefreshNow();
+            else if (CurrentPageTag == "hosts")
+                _hostsPage?.RefreshNow();
+            else if (CurrentPageTag == "gitidentity")
+                _gitIdentityPage?.RefreshNow();
+            else if (CurrentPageTag == "proxy")
+                _localProxyPage?.RefreshNow();
+            else if (CurrentPageTag == "portforward")
+                _portForwardPage?.RefreshNow();
+            else if (CurrentPageTag == "portscan")
+                _portScanPage?.RefreshNow();
+            else if (CurrentPageTag == "portcheck")
+                _portCheckPage?.RefreshNow();
+            else if (CurrentPageTag == "nodemodules")
+                _nodeModulesPage?.RefreshNow();
         };
         _rootGrid.SizeChanged += (_, args) =>
         {
@@ -252,43 +285,44 @@ public sealed class MainWindow : Window
         BuildSidebar();
     }
 
-    private sealed record MenuLeaf(string TitleKey, string PageTag, string? VendorName, string? IconResource);
-    private sealed record MenuGroup(string TitleKey, bool ShowSeparator, string? IconResource, List<MenuLeaf> Children);
+    private sealed record MenuLeaf(string TitleKey, string PageTag, string? IconResource);
+    private sealed record MenuGroup(string Id, string TitleKey, bool ShowSeparator, string? IconResource, List<MenuLeaf> Children);
 
     private static List<MenuGroup> GetMenuDefinition()
     {
         return new List<MenuGroup>
         {
-            new("Menu.Java", false, IconHelper.IconJavaResource, new List<MenuLeaf>
+            new("java", "Menu.Java", false, IconHelper.IconJavaResource, new List<MenuLeaf>
             {
-                new("Vendor.OpenJDK", "java:OpenJDK JDK", "OpenJDK JDK", IconHelper.IconOpenJdkResource),
-                new("Vendor.Oracle", "java:Oracle JDK", "Oracle JDK", IconHelper.IconOracleResource),
-                new("Vendor.Azul", "java:Azul Zulu", "Azul Zulu", IconHelper.IconAzulResource)
+                new("Vendor.OpenJDK", "java:OpenJDK JDK", IconHelper.IconOpenJdkResource),
+                new("Vendor.Oracle", "java:Oracle JDK", IconHelper.IconOracleResource),
+                new("Vendor.Azul", "java:Azul Zulu", IconHelper.IconAzulResource)
             }),
-            new("Menu.Database", false, IconHelper.IconDatabaseResource, new List<MenuLeaf>
+            new("database", "Menu.Database", false, IconHelper.IconDatabaseResource, new List<MenuLeaf>
             {
-                new("Page.MySQL", "mysql", null, IconHelper.IconMySqlResource),
-                new("Page.PostgreSQL", "postgresql", null, IconHelper.IconPostgreSqlResource),
-                new("Page.Redis", "redis", null, IconHelper.IconRedisResource)
+                new("Page.MySQL", "mysql", IconHelper.IconMySqlResource),
+                new("Page.PostgreSQL", "postgresql", IconHelper.IconPostgreSqlResource),
+                new("Page.Redis", "redis", IconHelper.IconRedisResource)
             }),
-            new("Menu.FileServer", false, IconHelper.IconFileServerResource, new List<MenuLeaf>
+            new("fileserver", "Menu.FileServer", false, IconHelper.IconFileServerResource, new List<MenuLeaf>
             {
-                new("Page.FTP", "ftp", null, IconHelper.IconFtpResource),
-                new("Page.WebDav", "webdav", null, IconHelper.IconWebDavResource)
+                new("Page.FTP", "ftp", IconHelper.IconFtpResource),
+                new("Page.WebDav", "webdav", IconHelper.IconWebDavResource)
             }),
-            new("Menu.Nginx", false, IconHelper.IconNginxResource, new List<MenuLeaf>
+            new("webserver", "Menu.WebServer", false, IconHelper.IconWebServerResource, new List<MenuLeaf>
             {
-                new("Page.Nginx", "placeholder:Page.Nginx", null, IconHelper.IconNginxSubResource)
+                new("Page.Nginx", "nginx", IconHelper.IconNginxSubResource),
+                new("Page.Site", "site", IconHelper.IconSiteResource)
             }),
-            new("Menu.Utilities", true, IconHelper.IconUtilitiesResource, new List<MenuLeaf>
+            new("utilities", "Menu.Utilities", true, IconHelper.IconUtilitiesResource, new List<MenuLeaf>
             {
-                new("Page.Hosts", "placeholder:Page.Hosts", null, null),
-                new("Page.GitIdentity", "placeholder:Page.GitIdentity", null, null),
-                new("Page.Proxy", "placeholder:Page.Proxy", null, null),
-                new("Page.PortForward", "placeholder:Page.PortForward", null, null),
-                new("Page.PortScan", "placeholder:Page.PortScan", null, null),
-                new("Page.PortCheck", "placeholder:Page.PortCheck", null, null),
-                new("Page.NodeModules", "placeholder:Page.NodeModules", null, null)
+                new("Page.Hosts", "hosts", null),
+                new("Page.GitIdentity", "gitidentity", null),
+                new("Page.Proxy", "proxy", null),
+                new("Page.PortForward", "portforward", null),
+                new("Page.PortScan", "portscan", null),
+                new("Page.PortCheck", "portcheck", null),
+                new("Page.NodeModules", "nodemodules", null)
             })
         };
     }
@@ -318,31 +352,44 @@ public sealed class MainWindow : Window
         }
     }
 
-    /// <summary>构建左侧 NavigationView 分层菜单（默认全部收缩）</summary>
+    /// <summary>
+    /// 构建左侧 NavigationView 菜单：
+    /// - Java / 数据库 / 文件服务器 / Web 服务器保留原有的可展开二级菜单；
+    /// - 常用功能为单个可点击一级菜单，其二级菜单放到页面右侧纵向菜单中。
+    /// </summary>
     private void BuildSidebar()
     {
         _navigation.MenuItems.Clear();
+        _categoryNavigationItems.Clear();
         _leafNavigationItems.Clear();
         _leafParentGroups.Clear();
+        _categoryByLeafTag.Clear();
 
-        foreach (var group in GetMenuDefinition())
+        foreach (var group in _menuGroups)
         {
             if (group.ShowSeparator)
             {
                 _navigation.MenuItems.Add(new NavigationViewItemSeparator());
             }
 
+            var isUtilities = group.Id == UtilitiesCategoryId;
             var groupItem = new NavigationViewItem
             {
                 Content = LocalizationService.Tr(group.TitleKey),
-                SelectsOnInvoked = false,
-                IsExpanded = false // 默认全部收缩
+                SelectsOnInvoked = isUtilities,
+                IsExpanded = false,
+                Tag = isUtilities ? "cat:" + group.Id : null
             };
             if (!string.IsNullOrEmpty(group.IconResource))
                 ApplyImageIcon(groupItem, group.IconResource);
+            _navigation.MenuItems.Add(groupItem);
+            _categoryNavigationItems[group.Id] = groupItem;
 
             foreach (var leaf in group.Children)
             {
+                _categoryByLeafTag[leaf.PageTag] = group.Id;
+                if (isUtilities) continue;
+
                 var leafItem = new NavigationViewItem
                 {
                     Content = LocalizationService.Tr(leaf.TitleKey),
@@ -354,81 +401,166 @@ public sealed class MainWindow : Window
                 _leafNavigationItems[leaf.PageTag] = leafItem;
                 _leafParentGroups[leaf.PageTag] = groupItem;
             }
-
-            _navigation.MenuItems.Add(groupItem);
+            if (!_lastLeafByCategory.ContainsKey(group.Id) && group.Children.Count > 0)
+                _lastLeafByCategory[group.Id] = group.Children[0].PageTag;
         }
 
-        HighlightSelectedLeaf();
+        HighlightSelectedNavigation();
     }
 
     private void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer is NavigationViewItem item && item.Tag is string pageTag)
-        {
-            SelectPage(pageTag);
-        }
+        if (args.InvokedItemContainer is not NavigationViewItem item || item.Tag is not string tag) return;
+        if (tag.StartsWith("cat:", StringComparison.Ordinal))
+            SelectCategory(tag["cat:".Length..]);
+        else
+            SelectPage(tag);
     }
 
-    private void HighlightSelectedLeaf()
+    private void HighlightSelectedNavigation()
     {
-        if (_leafNavigationItems.TryGetValue(CurrentPageTag, out var item))
+        if (_categoryByLeafTag.TryGetValue(CurrentPageTag, out var categoryId))
         {
-            _navigation.SelectedItem = item;
+            if (categoryId == UtilitiesCategoryId &&
+                _categoryNavigationItems.TryGetValue(categoryId, out var categoryItem))
+            {
+                _navigation.SelectedItem = categoryItem;
+                return;
+            }
+            if (_leafNavigationItems.TryGetValue(CurrentPageTag, out var leafItem))
+            {
+                _navigation.SelectedItem = leafItem;
+                if (_leafParentGroups.TryGetValue(CurrentPageTag, out var parent))
+                    parent.IsExpanded = true;
+                return;
+            }
         }
-        else
-        {
-            _navigation.SelectedItem = null;
-        }
+        _navigation.SelectedItem = null;
+    }
+
+    /// <summary>点击一级分类（目前只有常用功能是可点击一级项）：打开其上次访问的二级页面</summary>
+    private void SelectCategory(string categoryId)
+    {
+        var group = _menuGroups.FirstOrDefault(g => g.Id == categoryId);
+        if (group == null || group.Children.Count == 0) return;
+        var target = _lastLeafByCategory.TryGetValue(categoryId, out var last) && !string.IsNullOrEmpty(last)
+            ? last
+            : group.Children[0].PageTag;
+        SelectPage(target);
     }
 
     private void SelectPage(string pageTag)
     {
-        CurrentPageTag = pageTag;
-        HighlightSelectedLeaf();
+        if (!_categoryByLeafTag.TryGetValue(pageTag, out var categoryId))
+        {
+            CurrentPageTag = pageTag;
+            HighlightSelectedNavigation();
+            _contentHost.Children.Clear();
+            _contentHost.Children.Add(BuildPlaceholderPage(pageTag));
+            return;
+        }
 
-        _contentHost.Children.Clear();
+        var group = _menuGroups.First(g => g.Id == categoryId);
+        CurrentPageTag = pageTag;
+        _lastLeafByCategory[categoryId] = pageTag;
+        HighlightSelectedNavigation();
+
+        if (categoryId == UtilitiesCategoryId)
+        {
+            // 常用功能：页面内右侧纵向菜单
+            if (!_categoryShells.TryGetValue(categoryId, out var shell))
+            {
+                shell = new CategoryShell(
+                    group.TitleKey,
+                    group.Children.Select(c => (c.TitleKey, c.PageTag, c.IconResource)),
+                    pageTag,
+                    SelectPage);
+                _categoryShells[categoryId] = shell;
+            }
+            shell.SetSelected(pageTag);
+            shell.SetContent(GetOrCreatePageElement(pageTag));
+            _contentHost.Children.Clear();
+            _contentHost.Children.Add(shell);
+        }
+        else
+        {
+            // 其他分类：保留侧边栏可展开二级菜单，内容区直接显示页面
+            _contentHost.Children.Clear();
+            _contentHost.Children.Add(GetOrCreatePageElement(pageTag));
+        }
+    }
+
+    private UIElement GetOrCreatePageElement(string pageTag)
+    {
         if (pageTag.StartsWith("java:", StringComparison.Ordinal))
         {
             var vendor = pageTag["java:".Length..];
             var page = GetOrCreateJavaPage(vendor);
             page.RefreshInstalled();
-            _contentHost.Children.Add(page);
+            return page;
         }
-        else if (pageTag == "mysql")
+        switch (pageTag)
         {
-            _mySqlPage ??= new MySqlPage();
-            _mySqlPage.RefreshNow();
-            _contentHost.Children.Add(_mySqlPage);
-        }
-        else if (pageTag == "postgresql")
-        {
-            _postgreSqlPage ??= new PostgreSqlPage();
-            _postgreSqlPage.RefreshNow();
-            _contentHost.Children.Add(_postgreSqlPage);
-        }
-        else if (pageTag == "redis")
-        {
-            _redisPage ??= new RedisPage();
-            _redisPage.RefreshNow();
-            _contentHost.Children.Add(_redisPage);
-        }
-        else if (pageTag == "ftp")
-        {
-            _ftpPage ??= new FileServerPage(FtpService.Instance,
-                onChanged => new FtpCommonConfigWindow(onChanged));
-            _ftpPage.RefreshNow();
-            _contentHost.Children.Add(_ftpPage);
-        }
-        else if (pageTag == "webdav")
-        {
-            _webDavPage ??= new FileServerPage(WebDavService.Instance,
-                onChanged => new WebDavCommonConfigWindow(onChanged));
-            _webDavPage.RefreshNow();
-            _contentHost.Children.Add(_webDavPage);
-        }
-        else
-        {
-            _contentHost.Children.Add(BuildPlaceholderPage(pageTag));
+            case "mysql":
+                _mySqlPage ??= new MySqlPage();
+                _mySqlPage.RefreshNow();
+                return _mySqlPage;
+            case "postgresql":
+                _postgreSqlPage ??= new PostgreSqlPage();
+                _postgreSqlPage.RefreshNow();
+                return _postgreSqlPage;
+            case "redis":
+                _redisPage ??= new RedisPage();
+                _redisPage.RefreshNow();
+                return _redisPage;
+            case "ftp":
+                _ftpPage ??= new FileServerPage(FtpService.Instance,
+                    onChanged => new FtpCommonConfigWindow(onChanged));
+                _ftpPage.RefreshNow();
+                return _ftpPage;
+            case "webdav":
+                _webDavPage ??= new FileServerPage(WebDavService.Instance,
+                    onChanged => new WebDavCommonConfigWindow(onChanged));
+                _webDavPage.RefreshNow();
+                return _webDavPage;
+            case "nginx":
+                _nginxPage ??= new NginxPage(() => SelectPage("site"));
+                _nginxPage.RefreshNow();
+                return _nginxPage;
+            case "site":
+                _sitePage ??= new SitePage(() => SelectPage("nginx"));
+                _sitePage.RefreshNow();
+                return _sitePage;
+            case "hosts":
+                _hostsPage ??= new HostsPage();
+                _hostsPage.RefreshNow();
+                return _hostsPage;
+            case "gitidentity":
+                _gitIdentityPage ??= new GitIdentityPage();
+                _gitIdentityPage.RefreshNow();
+                return _gitIdentityPage;
+            case "proxy":
+                _localProxyPage ??= new LocalProxyPage();
+                _localProxyPage.RefreshNow();
+                return _localProxyPage;
+            case "portforward":
+                _portForwardPage ??= new PortForwardPage();
+                _portForwardPage.RefreshNow();
+                return _portForwardPage;
+            case "portscan":
+                _portScanPage ??= new PortScanPage();
+                _portScanPage.RefreshNow();
+                return _portScanPage;
+            case "portcheck":
+                _portCheckPage ??= new PortCheckPage();
+                _portCheckPage.RefreshNow();
+                return _portCheckPage;
+            case "nodemodules":
+                _nodeModulesPage ??= new NodeModulesPage();
+                _nodeModulesPage.RefreshNow();
+                return _nodeModulesPage;
+            default:
+                return BuildPlaceholderPage(pageTag);
         }
     }
 
@@ -481,14 +613,7 @@ public sealed class MainWindow : Window
     public void RestoreState(string pageTag)
     {
         if (!string.IsNullOrWhiteSpace(pageTag))
-        {
             SelectPage(pageTag);
-            // 恢复时展开当前页面所属分组，方便看到选中项
-            if (_leafParentGroups.TryGetValue(pageTag, out var group))
-            {
-                group.IsExpanded = true;
-            }
-        }
     }
 
     /// <summary>刷新所有已创建的 Java 页面（提权完成安装/设默认后）</summary>
@@ -516,6 +641,19 @@ public sealed class MainWindow : Window
     public void RefreshRedisPage()
     {
         _redisPage?.RefreshNow();
+    }
+
+    /// <summary>刷新 Nginx 页面（提权完成安装后）</summary>
+    public void RefreshNginxPage()
+    {
+        _nginxPage?.RefreshNow();
+        _sitePage?.RefreshNow();
+    }
+
+    /// <summary>刷新 HOST 页面（提权完成 hosts 恢复后）</summary>
+    public void RefreshHostsPage()
+    {
+        _hostsPage?.RefreshNow();
     }
 
     private async Task LoadTitleIconAsync()
@@ -572,24 +710,29 @@ public sealed class MainWindow : Window
     public void RefreshLocalization()
     {
         BuildSidebar();
+        foreach (var group in _menuGroups)
+        {
+            if (_categoryShells.TryGetValue(group.Id, out var shell))
+                shell.RefreshLocalization(group.TitleKey);
+        }
         foreach (var page in _javaPages.Values) page.RefreshLocalization();
-        // 文件服务器页面缓存后也要刷新文案，避免切换语言后显示旧语言
+        _mySqlPage?.RefreshLocalization();
+        _postgreSqlPage?.RefreshLocalization();
+        _redisPage?.RefreshLocalization();
         _ftpPage?.RefreshLocalization();
         _webDavPage?.RefreshLocalization();
-        if (CurrentPageTag == "mysql")
-        {
-            _mySqlPage?.RefreshLocalization();
-        }
-        else if (CurrentPageTag == "postgresql")
-        {
-            _postgreSqlPage?.RefreshLocalization();
-        }
-        else if (CurrentPageTag == "redis")
-        {
-            _redisPage?.RefreshLocalization();
-        }
-        else if (CurrentPageTag is not ("ftp" or "webdav") &&
-                 !CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
+        _nginxPage?.RefreshLocalization();
+        _sitePage?.RefreshLocalization();
+        _hostsPage?.RefreshLocalization();
+        _gitIdentityPage?.RefreshLocalization();
+        _localProxyPage?.RefreshLocalization();
+        _portForwardPage?.RefreshLocalization();
+        _portScanPage?.RefreshLocalization();
+        _portCheckPage?.RefreshLocalization();
+        _nodeModulesPage?.RefreshLocalization();
+
+        if (!_categoryByLeafTag.ContainsKey(CurrentPageTag) &&
+            !CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
         {
             _contentHost.Children.Clear();
             _contentHost.Children.Add(BuildPlaceholderPage(CurrentPageTag));
