@@ -467,3 +467,5 @@
 - **验证**：使用真实用户 `.gitconfig`/`.ssh/config` 只读验证解析出 3 个身份（gitee/github/gitlab）、默认 gitee、2 把密钥及测试项目 `D:\code\fnnas\fn-daen-edgeone-dnspod - 副本` 的私有身份 JeWang/sdjewang@chinaums.com 并匹配 172.16.111.14；临时 profile 全流程验证创建自定义文件名密钥、创建/关联密钥新增身份、写入 HostName 默认身份并保留其他 gitconfig section、修改身份同步公钥注释、项目私有/全局切换（保留 remote/core 等 section 与 signingkey）、删除身份保留密钥、删除密钥清理引用块，全部通过。Debug 构建 0 警告 0 错误；中英 1288 键一致；Release 已更新 `build\DaenEnv.exe` 并截图确认页面展示真实 3 个身份/默认标识。
 
 - Git 优化：SSH 创建密钥时邮箱（公钥注释）改为必填并校验邮箱格式（服务层强制）；添加 Git 身份弹窗默认选择“关联已有 SSH 公私钥”（已有密钥带邮箱时自动填充并锁定邮箱输入）。
+
+- Git 页面精简：移除 Git 身份实现说明提示词与仓库配置文件路径展示；项目身份提示改为面向用户的描述；拖入项目文件夹额外支持拖入 .git 文件夹（自动定位到所在项目根目录）。

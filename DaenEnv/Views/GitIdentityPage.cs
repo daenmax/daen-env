@@ -209,7 +209,6 @@ public sealed class GitIdentityPage : UserControl
         Grid.SetColumn(addButton, 1);
         header.Children.Add(addButton);
         panel.Children.Add(header);
-        panel.Children.Add(NginxUiHelpers.Hint(LocalizationService.Tr("Git.Identity.ReadHint")));
 
         if (_identities.Count == 0)
         {
@@ -1025,14 +1024,6 @@ public sealed class GitIdentityPage : UserControl
                     Opacity = 0.75,
                     TextWrapping = TextWrapping.Wrap
                 });
-                infoStack.Children.Add(new TextBlock
-                {
-                    Text = string.Format(LocalizationService.Tr("Git.Project.ConfigPath"), info.ConfigPath),
-                    FontSize = 12,
-                    Opacity = 0.62,
-                    TextWrapping = TextWrapping.Wrap,
-                    IsTextSelectionEnabled = true
-                });
                 if (!string.IsNullOrEmpty(info.MatchedIdentityHost))
                 {
                     infoStack.Children.Add(new TextBlock
@@ -1168,7 +1159,7 @@ public sealed class GitIdentityPage : UserControl
             var items = await e.DataView.GetStorageItemsAsync();
             var folder = items.OfType<StorageFolder>().FirstOrDefault();
             if (folder == null) return;
-            _projectFolder = folder.Path;
+            _projectFolder = NormalizeProjectFolder(folder.Path);
             RefreshAll();
         }
         catch (Exception ex)
@@ -1181,13 +1172,26 @@ public sealed class GitIdentityPage : UserControl
         }
     }
 
+    /// <summary>支持拖入 .git 文件夹：自动转换为所在项目根目录</summary>
+    private static string NormalizeProjectFolder(string path)
+    {
+        var full = Path.GetFullPath(path)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (Path.GetFileName(full).Equals(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent)) return parent;
+        }
+        return full;
+    }
+
     private async Task PickProjectFolderAsync()
     {
         try
         {
             var picked = await UiHelpers.PickFolderAsync(App.Instance.MainWindow, _projectFolder);
             if (string.IsNullOrWhiteSpace(picked)) return;
-            _projectFolder = picked;
+            _projectFolder = NormalizeProjectFolder(picked);
             RefreshAll();
         }
         catch (Exception ex)
