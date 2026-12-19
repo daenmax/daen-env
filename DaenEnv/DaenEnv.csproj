@@ -21,8 +21,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DefaultLanguage>zh-CN</DefaultLanguage>
-    <Version>1.0.0</Version>
-    <ApplicationVersion>1.0.0.0</ApplicationVersion>
+    <Version>1.0.1</Version>
+    <ApplicationVersion>1.0.1.0</ApplicationVersion>
   </PropertyGroup>
 
   <ItemGroup>

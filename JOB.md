@@ -491,3 +491,13 @@
 - **管理员模式文件夹选择修复**：新增 `Services/FolderPickerService.cs`，使用 Win32 `IFileOpenDialog`（`FOS_PICKFOLDERS`）替代 WinRT `FolderPicker`；`UiHelpers.PickFolderAsync` 改为调用该服务，解决管理员身份运行时点击“选择文件夹”无反应的问题（设置/数据/Java/数据库/FTP/WebDAV/建站/node包删除/Git身份等所有调用处一并生效）。
 - **管理员模式拖放修复**：新增 `Services/WindowDropHelper.cs`（`DragAcceptFiles` + `ChangeWindowMessageFilterEx` 放行 `WM_DROPFILES`/`WM_COPYDATA`/`WM_COPYGLOBALDATA` + `SetWindowSubclass` 解析拖入路径）；`MainWindow` 按当前页面（`nodemodules` / `gitidentity`）且仅管理员模式启用；管理员模式下 NodeModulesPage 与 GitIdentityPage 不再注册 XAML `AllowDrop`（普通权限仍沿用原 XAML 拖放），分别通过 `HandleDroppedPaths` 接收路径。
 - **下载管理器显示下载地址与网络方式**：`DownloadTask` 新增持久化字段 `ResolvedUrl`、`DownloadProxyMode`、`DownloadProxyHost`、`DownloadProxyPort`、`DownloadUsedGitHubAccelerator`；`DownloadService.DownloadLoopAsync` 开始时记录实际请求地址（含 GitHub 加速前缀）与代理快照；`DownloadWindow` 每个任务新增两行显示“下载地址”与“网络”（GitHub 加速 / HTTP 或 SOCKS5 代理 / 系统代理 / 直连），中英文语言包新增 `Download.Field.*` 与 `Download.Network.*`。
+
+## 最新变更（版本 1.0.1）
+- 版本号更新：`DaenEnv/DaenEnv.csproj`（`Version` 1.0.1 / `ApplicationVersion` 1.0.1.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.1"`、`app.manifest` 1.0.1.0。
+- 新增更新日志：`updateLog/1.0.1_zh_cn.md`、`updateLog/1.0.1_en_us.md`，汇总 1.0.0 之后的新增模块（总览/数据库/文件服务器/Web 服务器与建站/常用功能/界面体验）与修复优化（管理员模式文件夹选择与拖放、下载管理器网络信息、Redis 换行、路径 `#` 等）。
+- Debug 构建 0 警告 0 错误。
+
+## 修复（通知仍显示旧 Logo）
+- **现象**：更新完成等托盘通知左上角仍显示旧版 Logo。
+- **排查**：应用内 `Assets/logo/logo.ico`、`logo_64.png`、exe 图标、窗口任务栏图标、托盘图标均已为新 Logo；根因是 Windows 为 `Shell_NotifyIcon` 气泡通知自动生成的 AUMID 图标缓存：`HKCU\Software\Classes\AppUserModelId\NotifyIconGeneratedAumid_14960637008271387875`（`DisplayName=DaenEnv`，`IconUri=%TEMP%\NotifyIconGeneratedAumid_14960637008271387875.png`）是首次（旧 Logo 版本）通知时生成的，升级替换 exe 后不会自动刷新。
+- **修复**：`IconHelper.RefreshNotificationIconCache()` 枚举 `HKCU\Software\Classes\AppUserModelId\NotifyIconGeneratedAumid_*` 中 `DisplayName` 等于本应用名的项，按现有缓存尺寸把 `logo_64.png` 渲染为 PNG 覆写 `IconUri` 指向的缓存文件；`TrayService.Initialize()` 启动时调用。已实测用旧缓存文件覆盖后启动程序，缓存被替换为新 Logo 渲染图，Debug 构建 0 警告 0 错误。

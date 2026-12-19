@@ -23,6 +23,9 @@ public sealed class TrayService : IDisposable
 
     public void Initialize()
     {
+        // 替换 Windows 旧版通知图标缓存（升级后避免通知里显示旧 Logo）
+        IconHelper.RefreshNotificationIconCache();
+
         // 1x1 隐藏窗口作为 TaskbarIcon 的 XAML 宿主
         _hostWindow = new Window();
         _hostWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(1, 1));
