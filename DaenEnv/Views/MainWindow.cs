@@ -48,6 +48,7 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, string> _lastLeafByCategory = new();
     private readonly Dictionary<string, CategoryShell> _categoryShells = new();
     private readonly Dictionary<string, JavaPage> _javaPages = new();
+    private OverviewPage? _overviewPage;
     private MySqlPage? _mySqlPage;
     private PostgreSqlPage? _postgreSqlPage;
     private RedisPage? _redisPage;
@@ -71,7 +72,7 @@ public sealed class MainWindow : Window
     public XamlRoot? RootXamlRoot => _rootGrid?.XamlRoot;
 
     /// <summary>当前页面标识（用于提权恢复）</summary>
-    public string CurrentPageTag { get; private set; } = "java:OpenJDK JDK";
+    public string CurrentPageTag { get; private set; } = "overview";
 
     public MainWindow()
     {
@@ -101,6 +102,8 @@ public sealed class MainWindow : Window
         {
             if (CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))
                 GetOrCreateJavaPage(CurrentPageTag["java:".Length..])?.RefreshInstalled();
+            else if (CurrentPageTag == "overview")
+                _overviewPage?.RefreshNow();
             else if (CurrentPageTag == "mysql")
                 _mySqlPage?.RefreshNow();
             else if (CurrentPageTag == "postgresql")
@@ -286,12 +289,18 @@ public sealed class MainWindow : Window
     }
 
     private sealed record MenuLeaf(string TitleKey, string PageTag, string? IconResource);
-    private sealed record MenuGroup(string Id, string TitleKey, bool ShowSeparator, string? IconResource, List<MenuLeaf> Children);
+
+    /// <summary>侧边栏菜单分组；IsSinglePage 为 true 时该分组直接显示为可点击的一级菜单项（如“总览”）</summary>
+    private sealed record MenuGroup(string Id, string TitleKey, bool ShowSeparator, string? IconResource, List<MenuLeaf> Children, bool IsSinglePage = false);
 
     private static List<MenuGroup> GetMenuDefinition()
     {
         return new List<MenuGroup>
         {
+            new("overview", "Menu.Overview", false, null, new List<MenuLeaf>
+            {
+                new("Page.Overview", "overview", null)
+            }, IsSinglePage: true),
             new("java", "Menu.Java", false, IconHelper.IconJavaResource, new List<MenuLeaf>
             {
                 new("Vendor.OpenJDK", "java:OpenJDK JDK", IconHelper.IconOpenJdkResource),
@@ -370,6 +379,30 @@ public sealed class MainWindow : Window
             if (group.ShowSeparator)
             {
                 _navigation.MenuItems.Add(new NavigationViewItemSeparator());
+            }
+
+            // 单页面分组（总览）：直接显示为一个可点击的一级菜单项，不显示展开箭头和子项
+            if (group.IsSinglePage && group.Children.Count > 0)
+            {
+                var leaf = group.Children[0];
+                var singleItem = new NavigationViewItem
+                {
+                    Content = LocalizationService.Tr(group.TitleKey),
+                    SelectsOnInvoked = true,
+                    Tag = leaf.PageTag,
+                    Icon = new FontIcon
+                    {
+                        Glyph = "\uE80F",
+                        FontFamily = new FontFamily(ThemeService.IconFontFamilyName)
+                    }
+                };
+                if (!string.IsNullOrEmpty(group.IconResource))
+                    ApplyImageIcon(singleItem, group.IconResource);
+                _navigation.MenuItems.Add(singleItem);
+                _categoryByLeafTag[leaf.PageTag] = group.Id;
+                _leafNavigationItems[leaf.PageTag] = singleItem;
+                _lastLeafByCategory[group.Id] = leaf.PageTag;
+                continue;
             }
 
             var isUtilities = group.Id == UtilitiesCategoryId;
@@ -501,6 +534,10 @@ public sealed class MainWindow : Window
         }
         switch (pageTag)
         {
+            case "overview":
+                _overviewPage ??= new OverviewPage();
+                _overviewPage.RefreshNow();
+                return _overviewPage;
             case "mysql":
                 _mySqlPage ??= new MySqlPage();
                 _mySqlPage.RefreshNow();
@@ -716,6 +753,7 @@ public sealed class MainWindow : Window
                 shell.RefreshLocalization(group.TitleKey);
         }
         foreach (var page in _javaPages.Values) page.RefreshLocalization();
+        _overviewPage?.RefreshLocalization();
         _mySqlPage?.RefreshLocalization();
         _postgreSqlPage?.RefreshLocalization();
         _redisPage?.RefreshLocalization();

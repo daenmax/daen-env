@@ -316,7 +316,8 @@ public sealed class JavaService
         }
     }
 
-    private static (string JavaVersion, string Implementor, string Platform) ReadReleaseInfo(string jdkDir)
+    /// <summary>读取 JDK release 文件中的版本、发行商与平台架构信息</summary>
+    public static (string JavaVersion, string Implementor, string Platform) ReadReleaseInfo(string jdkDir)
     {
         try
         {
