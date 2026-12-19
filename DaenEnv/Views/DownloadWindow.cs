@@ -53,6 +53,8 @@ public sealed class DownloadWindow : Window
         public required TextBlock ProgressText;
         public required TextBlock SizeText;
         public required TextBlock StatusText;
+        public required TextBlock UrlText;
+        public required TextBlock NetworkText;
         public required ProgressBar ProgressBar;
         public required MenuFlyoutItem PauseResumeItem;
         public required MenuFlyoutItem DeleteItem;
@@ -435,6 +437,8 @@ public sealed class DownloadWindow : Window
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -487,6 +491,32 @@ public sealed class DownloadWindow : Window
         Grid.SetColumn(statusText, 1);
         grid.Children.Add(statusText);
 
+        // 第四行：实际下载地址（含 GitHub 加速前缀）
+        var urlText = new TextBlock
+        {
+            FontSize = 11,
+            Opacity = 0.6,
+            Margin = new Thickness(0, 8, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        Grid.SetRow(urlText, 3);
+        Grid.SetColumnSpan(urlText, 2);
+        grid.Children.Add(urlText);
+
+        // 第五行：使用的网络方式（代理 / GitHub 加速 / 直连）
+        var networkText = new TextBlock
+        {
+            FontSize = 11,
+            Opacity = 0.6,
+            Margin = new Thickness(0, 2, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        Grid.SetRow(networkText, 4);
+        Grid.SetColumnSpan(networkText, 2);
+        grid.Children.Add(networkText);
+
         border.Child = grid;
 
         // 右键菜单
@@ -534,6 +564,8 @@ public sealed class DownloadWindow : Window
             ProgressText = progressText,
             SizeText = sizeText,
             StatusText = statusText,
+            UrlText = urlText,
+            NetworkText = networkText,
             ProgressBar = progressBar,
             PauseResumeItem = pauseResume,
             DeleteItem = deleteItem,
@@ -562,12 +594,51 @@ public sealed class DownloadWindow : Window
             status = $"{status}  {task.Percent:0.0}%";
         row.StatusText.Text = status;
 
+        // 下载地址与网络方式（优先级：任务开始下载时快照 > 当前设置/规则）
+        var displayUrl = string.IsNullOrWhiteSpace(task.ResolvedUrl)
+            ? UrlService.Resolve(task.Url)
+            : task.ResolvedUrl;
+        row.UrlText.Text = string.Format(LocalizationService.Tr("Download.Field.Url"), displayUrl);
+        ToolTipService.SetToolTip(row.UrlText, displayUrl);
+        row.NetworkText.Text = string.Format(
+            LocalizationService.Tr("Download.Field.Network"), DescribeNetwork(task));
+        ToolTipService.SetToolTip(row.NetworkText, row.NetworkText.Text);
+
         var canPause = task.CanPause;
         row.PauseResumeItem.Text = LocalizationService.Tr(canPause ? "Download.Pause" : "Download.Resume");
         row.PauseResumeItem.Icon = UiHelpers.Icon(canPause ? UiHelpers.GlyphPause : UiHelpers.GlyphPlay, 14);
         row.PauseResumeItem.IsEnabled = task.CanPause || task.CanResume;
         row.DeleteItem.Text = LocalizationService.Tr("Download.Delete");
         row.OpenDirItem.Text = LocalizationService.Tr("Download.OpenDir");
+    }
+
+    /// <summary>生成当前任务使用的网络方式描述（代理 / GitHub 加速 / 直连）</summary>
+    private static string DescribeNetwork(DownloadTask task)
+    {
+        var settings = SettingsService.Instance.Settings;
+        var hasSnapshot = task.DownloadProxyMode.HasValue;
+        var mode = hasSnapshot ? task.DownloadProxyMode!.Value : settings.ProxyMode;
+        var host = hasSnapshot ? task.DownloadProxyHost : settings.ProxyHost;
+        var port = hasSnapshot ? task.DownloadProxyPort : settings.ProxyPort;
+
+        var accelerated = hasSnapshot
+            ? task.DownloadUsedGitHubAccelerator
+            : settings.ProxyMode == ProxyMode.None &&
+              settings.UseGitHubAccelerator &&
+              UrlService.Resolve(task.Url).StartsWith(UrlService.GitHubProxyPrefix, StringComparison.OrdinalIgnoreCase) &&
+              !task.Url.StartsWith(UrlService.GitHubProxyPrefix, StringComparison.OrdinalIgnoreCase);
+
+        if (accelerated)
+            return LocalizationService.Tr("Download.Network.GitHubAccelerator");
+
+        var endpoint = string.IsNullOrWhiteSpace(host) ? "-" : $"{host}:{port}";
+        return mode switch
+        {
+            ProxyMode.System => LocalizationService.Tr("Download.Network.SystemProxy"),
+            ProxyMode.Http => string.Format(LocalizationService.Tr("Download.Network.HttpProxy"), endpoint),
+            ProxyMode.Socks5 => string.Format(LocalizationService.Tr("Download.Network.Socks5Proxy"), endpoint),
+            _ => LocalizationService.Tr("Download.Network.NoProxy")
+        };
     }
 
     private void ApplyWindowSize()

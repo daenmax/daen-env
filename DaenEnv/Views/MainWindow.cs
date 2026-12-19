@@ -26,6 +26,7 @@ public sealed class MainWindow : Window
 
     private readonly AppWindow _appWindow;
     private readonly WindowIconHelper.IconHandles? _windowIcon;
+    private readonly WindowDropHelper _dropHelper;
     private readonly Grid _rootGrid;
     private Grid _titleBar = null!;
     private NavigationView _navigation = null!;
@@ -81,6 +82,8 @@ public sealed class MainWindow : Window
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
         _windowIcon = WindowIconHelper.Apply(this);
+        _dropHelper = new WindowDropHelper(this, OnWindowFilesDropped);
+        Closed += (_, _) => _dropHelper.Dispose();
 
         ExtendsContentIntoTitleBar = true;
 
@@ -487,6 +490,7 @@ public sealed class MainWindow : Window
         if (!_categoryByLeafTag.TryGetValue(pageTag, out var categoryId))
         {
             CurrentPageTag = pageTag;
+            UpdateWindowDropState(pageTag);
             HighlightSelectedNavigation();
             _contentHost.Children.Clear();
             _contentHost.Children.Add(BuildPlaceholderPage(pageTag));
@@ -495,6 +499,7 @@ public sealed class MainWindow : Window
 
         var group = _menuGroups.First(g => g.Id == categoryId);
         CurrentPageTag = pageTag;
+        UpdateWindowDropState(pageTag);
         _lastLeafByCategory[categoryId] = pageTag;
         HighlightSelectedNavigation();
 
@@ -521,6 +526,23 @@ public sealed class MainWindow : Window
             _contentHost.Children.Clear();
             _contentHost.Children.Add(GetOrCreatePageElement(pageTag));
         }
+    }
+
+    /// <summary>管理员模式下由 WM_DROPFILES 接收到的拖入路径，按当前页面分发</summary>
+    private void OnWindowFilesDropped(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        if (CurrentPageTag == "nodemodules")
+            _nodeModulesPage?.HandleDroppedPaths(paths);
+        else if (CurrentPageTag == "gitidentity")
+            _gitIdentityPage?.HandleDroppedPaths(paths);
+    }
+
+    /// <summary>仅管理员模式且当前页面支持拖放时启用窗口级文件拖放（普通权限继续使用 XAML 拖放）</summary>
+    private void UpdateWindowDropState(string pageTag)
+    {
+        _dropHelper.SetEnabled(AdminService.IsAdmin() &&
+            (pageTag == "nodemodules" || pageTag == "gitidentity"));
     }
 
     private UIElement GetOrCreatePageElement(string pageTag)

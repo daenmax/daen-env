@@ -123,6 +123,21 @@ public sealed class DownloadTask : INotifyPropertyChanged
         set => SetField(ref _requestedBy, value);
     }
 
+    /// <summary>实际请求的下载地址（已应用 GitHub 加速前缀；未开始下载时为空）</summary>
+    public string ResolvedUrl { get; set; } = "";
+
+    /// <summary>开始下载时使用的代理模式（null = 历史任务未记录）</summary>
+    public ProxyMode? DownloadProxyMode { get; set; }
+
+    /// <summary>开始下载时使用的代理地址（DownloadProxyMode 为 Http/Socks5 时有效）</summary>
+    public string DownloadProxyHost { get; set; } = "";
+
+    /// <summary>开始下载时使用的代理端口</summary>
+    public int DownloadProxyPort { get; set; }
+
+    /// <summary>开始下载时是否应用了 GitHub 加速前缀</summary>
+    public bool DownloadUsedGitHubAccelerator { get; set; }
+
     /// <summary>是否处于活动状态（排队或下载中）</summary>
     [JsonIgnore]
     public bool IsActive => Status is DownloadStatus.Queued or DownloadStatus.Downloading;

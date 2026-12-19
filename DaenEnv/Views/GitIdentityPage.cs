@@ -920,7 +920,6 @@ public sealed class GitIdentityPage : UserControl
         // 拖放区域
         var dropZone = new Border
         {
-            AllowDrop = true,
             Background = GetBrush("SubtleFillColorSecondaryBrush") ?? new SolidColorBrush(Colors.Transparent),
             BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1),
@@ -957,8 +956,13 @@ public sealed class GitIdentityPage : UserControl
         pickButton.Click += async (_, _) => await PickProjectFolderAsync();
         dropStack.Children.Add(pickButton);
         dropZone.Child = dropStack;
-        dropZone.DragOver += OnProjectDragOver;
-        dropZone.Drop += OnProjectDrop;
+        // 管理员权限下 WinUI 的 OLE 拖放会被 UIPI 拦截，改用窗口级 WM_DROPFILES（WindowDropHelper）
+        if (!AdminService.IsAdmin())
+        {
+            dropZone.AllowDrop = true;
+            dropZone.DragOver += OnProjectDragOver;
+            dropZone.Drop += OnProjectDrop;
+        }
         panel.Children.Add(dropZone);
 
         if (!string.IsNullOrEmpty(_projectFolder) && _projectInfo != null)
@@ -1183,6 +1187,20 @@ public sealed class GitIdentityPage : UserControl
             if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent)) return parent;
         }
         return full;
+    }
+
+    /// <summary>处理窗口级 WM_DROPFILES 拖入的路径（管理员权限模式）</summary>
+    public void HandleDroppedPaths(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var path = paths[0];
+        if (!Directory.Exists(path))
+        {
+            SetStatus(LocalizationService.Tr("Git.Project.FolderNotFound"), false);
+            return;
+        }
+        _projectFolder = NormalizeProjectFolder(path);
+        RefreshAll();
     }
 
     private async Task PickProjectFolderAsync()

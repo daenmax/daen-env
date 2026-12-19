@@ -98,7 +98,6 @@ public sealed class NodeModulesPage : UserControl
         });
         var dropZone = new Border
         {
-            AllowDrop = true,
             Background = GetBrush("SubtleFillColorSecondaryBrush") ?? new SolidColorBrush(Colors.Transparent),
             BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1),
@@ -141,8 +140,13 @@ public sealed class NodeModulesPage : UserControl
         _chooseButton.Click += async (_, _) => await ChooseFolderAsync();
         dropInner.Children.Add(_chooseButton);
         dropZone.Child = dropInner;
-        dropZone.DragOver += OnDragOver;
-        dropZone.Drop += OnDrop;
+        // 管理员权限下 WinUI 的 OLE 拖放会被 UIPI 拦截，改用窗口级 WM_DROPFILES（WindowDropHelper）
+        if (!AdminService.IsAdmin())
+        {
+            dropZone.AllowDrop = true;
+            dropZone.DragOver += OnDragOver;
+            dropZone.Drop += OnDrop;
+        }
         dropStack.Children.Add(dropZone);
 
         var actionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -261,6 +265,20 @@ public sealed class NodeModulesPage : UserControl
         _statusText.Text = string.IsNullOrEmpty(message) ? title : $"{title}\n{message}";
         _statusText.Foreground = new SolidColorBrush(success ? Microsoft.UI.Colors.Green : Microsoft.UI.Colors.OrangeRed);
         _statusText.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>处理窗口级 WM_DROPFILES 拖入的路径（管理员权限模式）</summary>
+    public void HandleDroppedPaths(IReadOnlyList<string> paths)
+    {
+        if (_busy || paths.Count == 0) return;
+        var path = paths[0];
+        if (!Directory.Exists(path))
+        {
+            SetStatus(LocalizationService.Tr("NodeModules.InvalidTitle"),
+                LocalizationService.Tr("NodeModules.DropFolderOnly"), false);
+            return;
+        }
+        SetTarget(path);
     }
 
     private async Task ChooseFolderAsync()

@@ -487,6 +487,22 @@ public sealed class DownloadService
             var tempPath = GetTempFilePath(task);
             var finalUrl = UrlService.Resolve(task.Url);
 
+            // 记录本次下载实际使用的地址与网络方式（供下载管理器展示）
+            var routeSettings = SettingsService.Instance.Settings;
+            lock (_sync)
+            {
+                task.ResolvedUrl = finalUrl;
+                task.DownloadProxyMode = routeSettings.ProxyMode;
+                task.DownloadProxyHost = routeSettings.ProxyHost;
+                task.DownloadProxyPort = routeSettings.ProxyPort;
+                task.DownloadUsedGitHubAccelerator =
+                    routeSettings.ProxyMode == ProxyMode.None &&
+                    routeSettings.UseGitHubAccelerator &&
+                    finalUrl.StartsWith(UrlService.GitHubProxyPrefix, StringComparison.OrdinalIgnoreCase) &&
+                    !task.Url.StartsWith(UrlService.GitHubProxyPrefix, StringComparison.OrdinalIgnoreCase);
+            }
+            RaiseChanged();
+
             using var client = ProxyService.CreateHttpClient(TimeSpan.FromHours(6));
             client.Timeout = Timeout.InfiniteTimeSpan;
 
@@ -733,7 +749,12 @@ public sealed class DownloadService
                         DownloadedSize = t.DownloadedSize,
                         Status = t.Status,
                         ErrorMessage = t.ErrorMessage,
-                        RequestedBy = t.RequestedBy
+                        RequestedBy = t.RequestedBy,
+                        ResolvedUrl = t.ResolvedUrl,
+                        DownloadProxyMode = t.DownloadProxyMode,
+                        DownloadProxyHost = t.DownloadProxyHost,
+                        DownloadProxyPort = t.DownloadProxyPort,
+                        DownloadUsedGitHubAccelerator = t.DownloadUsedGitHubAccelerator
                     }).ToList();
                 }
                 Directory.CreateDirectory(DataPathService.DownloadDir);

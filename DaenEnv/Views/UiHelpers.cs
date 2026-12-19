@@ -3,7 +3,6 @@ using DaenEnv.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace DaenEnv.Views;
 
@@ -126,21 +125,20 @@ public static class UiHelpers
         }
     }
 
-    /// <summary>选择文件夹（带初始路径）</summary>
-    public static async Task<string?> PickFolderAsync(Window window, string? initialPath)
+    /// <summary>
+    /// 选择文件夹（带初始路径）。
+    /// 使用 Win32 通用文件夹对话框，管理员权限下也能正常弹出。
+    /// </summary>
+    public static Task<string?> PickFolderAsync(Window window, string? initialPath)
     {
         try
         {
-            var picker = new FolderPicker();
-            picker.FileTypeFilter.Add("*");
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            var folder = await picker.PickSingleFolderAsync();
-            return folder?.Path;
+            return Task.FromResult(FolderPickerService.PickFolder(hwnd, initialPath));
         }
         catch
         {
-            return null;
+            return Task.FromResult<string?>(null);
         }
     }
 

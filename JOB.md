@@ -481,3 +481,13 @@
   - 卡片不提供“管理”跳转按钮（用户要求移除）。
   - 3 秒轮询 + 服务事件刷新，签名未变化不重建界面；停止操作有 busy 状态并禁用按钮，失败使用可复制日志弹窗；订阅 FTP/WebDAV/LocalProxy/PortForward/DbCatalog/Nginx/Java 事件。
 - 中英语言包新增 `Menu.Overview`、`Page.Overview`、`Common.Manage` 及 `Overview.*` 文案；Debug 构建 0 警告 0 错误。
+
+## 最新变更（README 文档）
+- 编写根目录 `README.md`：按“总览 → Java → 数据库 → 文件服务器 → Web 服务器与建站 → 常用功能 → 设置 → 深色主题与下载管理器 → 技术栈 → 下载运行 → 源码构建 → 数据目录 → 网络与版本目录 → License”的顺序介绍项目。
+- 使用 `预览/1.png` ~ `预览/30.png` 共 30 张截图，按内容重新编排（与文件名数字顺序无关），已校验 30 张全部被引用且文件存在；`预览/` 目录目前尚未加入 git 跟踪。
+- 新增英文版 `README_EN.md`（与中文版结构一致，同样引用全部 30 张截图）；两份 README 顶部互相添加语言切换链接。
+
+## 最新变更（管理员模式拖放/文件夹选择修复、下载管理器网络信息）
+- **管理员模式文件夹选择修复**：新增 `Services/FolderPickerService.cs`，使用 Win32 `IFileOpenDialog`（`FOS_PICKFOLDERS`）替代 WinRT `FolderPicker`；`UiHelpers.PickFolderAsync` 改为调用该服务，解决管理员身份运行时点击“选择文件夹”无反应的问题（设置/数据/Java/数据库/FTP/WebDAV/建站/node包删除/Git身份等所有调用处一并生效）。
+- **管理员模式拖放修复**：新增 `Services/WindowDropHelper.cs`（`DragAcceptFiles` + `ChangeWindowMessageFilterEx` 放行 `WM_DROPFILES`/`WM_COPYDATA`/`WM_COPYGLOBALDATA` + `SetWindowSubclass` 解析拖入路径）；`MainWindow` 按当前页面（`nodemodules` / `gitidentity`）且仅管理员模式启用；管理员模式下 NodeModulesPage 与 GitIdentityPage 不再注册 XAML `AllowDrop`（普通权限仍沿用原 XAML 拖放），分别通过 `HandleDroppedPaths` 接收路径。
+- **下载管理器显示下载地址与网络方式**：`DownloadTask` 新增持久化字段 `ResolvedUrl`、`DownloadProxyMode`、`DownloadProxyHost`、`DownloadProxyPort`、`DownloadUsedGitHubAccelerator`；`DownloadService.DownloadLoopAsync` 开始时记录实际请求地址（含 GitHub 加速前缀）与代理快照；`DownloadWindow` 每个任务新增两行显示“下载地址”与“网络”（GitHub 加速 / HTTP 或 SOCKS5 代理 / 系统代理 / 直连），中英文语言包新增 `Download.Field.*` 与 `Download.Network.*`。
