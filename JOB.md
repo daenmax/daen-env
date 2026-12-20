@@ -536,3 +536,4 @@
 ## 最新变更（版本 1.0.2）
 - `README.md` / `README_EN.md` 同步补充 MinIO 模块说明（固定版本、安装/启停/配置/日志/打开控制台、默认存储路径）以及设置-数据安装目录与目录说明更新。
 - 版本号更新为 1.0.2：`DaenEnv/DaenEnv.csproj`（Version 1.0.2 / ApplicationVersion 1.0.2.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.2"`、`app.manifest` 1.0.2.0。
+- 新增更新日志：`updateLog/1.0.2_zh_cn.md`、`updateLog/1.0.2_en_us.md`（MinIO 模块、总览统计布局与文档版本更新）。
