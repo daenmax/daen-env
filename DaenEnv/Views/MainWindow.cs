@@ -55,6 +55,7 @@ public sealed class MainWindow : Window
     private RedisPage? _redisPage;
     private FileServerPage? _ftpPage;
     private FileServerPage? _webDavPage;
+    private MinioPage? _minioPage;
     private NginxPage? _nginxPage;
     private SitePage? _sitePage;
     private HostsPage? _hostsPage;
@@ -117,6 +118,8 @@ public sealed class MainWindow : Window
                 _ftpPage?.RefreshNow();
             else if (CurrentPageTag == "webdav")
                 _webDavPage?.RefreshNow();
+            else if (CurrentPageTag == "minio")
+                _minioPage?.RefreshNow();
             else if (CurrentPageTag == "nginx")
                 _nginxPage?.RefreshNow();
             else if (CurrentPageTag == "site")
@@ -319,7 +322,8 @@ public sealed class MainWindow : Window
             new("fileserver", "Menu.FileServer", false, IconHelper.IconFileServerResource, new List<MenuLeaf>
             {
                 new("Page.FTP", "ftp", IconHelper.IconFtpResource),
-                new("Page.WebDav", "webdav", IconHelper.IconWebDavResource)
+                new("Page.WebDav", "webdav", IconHelper.IconWebDavResource),
+                new("Page.MinIO", "minio", IconHelper.IconMinioResource)
             }),
             new("webserver", "Menu.WebServer", false, IconHelper.IconWebServerResource, new List<MenuLeaf>
             {
@@ -582,6 +586,10 @@ public sealed class MainWindow : Window
                     onChanged => new WebDavCommonConfigWindow(onChanged));
                 _webDavPage.RefreshNow();
                 return _webDavPage;
+            case "minio":
+                _minioPage ??= new MinioPage();
+                _minioPage.RefreshNow();
+                return _minioPage;
             case "nginx":
                 _nginxPage ??= new NginxPage(() => SelectPage("site"));
                 _nginxPage.RefreshNow();
@@ -709,6 +717,12 @@ public sealed class MainWindow : Window
         _sitePage?.RefreshNow();
     }
 
+    /// <summary>刷新 MinIO 页面（提权完成安装后）</summary>
+    public void RefreshMinioPage()
+    {
+        _minioPage?.RefreshNow();
+    }
+
     /// <summary>刷新 HOST 页面（提权完成 hosts 恢复后）</summary>
     public void RefreshHostsPage()
     {
@@ -781,6 +795,7 @@ public sealed class MainWindow : Window
         _redisPage?.RefreshLocalization();
         _ftpPage?.RefreshLocalization();
         _webDavPage?.RefreshLocalization();
+        _minioPage?.RefreshLocalization();
         _nginxPage?.RefreshLocalization();
         _sitePage?.RefreshLocalization();
         _hostsPage?.RefreshLocalization();

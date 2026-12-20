@@ -242,6 +242,7 @@ public partial class App : Application
                     await PostgreSqlService.Instance.StopAllRunningServicesAsync();
                     await RedisService.Instance.StopAllRunningServicesAsync();
                     await NginxService.Instance.StopAllRunningServicesAsync();
+                    await MinioService.Instance.StopAsync();
                 }).GetAwaiter().GetResult();
             }
         }
@@ -596,6 +597,30 @@ public partial class App : Application
                         await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
                             LocalizationService.Tr("Nginx.Install.SuccessTitle"),
                             string.Format(LocalizationService.Tr("Nginx.Install.SuccessMessage"), version));
+                    }
+                    catch (Exception ex)
+                    {
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Common.Error"),
+                            ex.Message);
+                    }
+                    break;
+                }
+                case "install-minio":
+                {
+                    if (state.PendingArgs.Count < 2) return;
+                    var version = state.PendingArgs[0];
+                    var installRoot = state.PendingArgs[1];
+                    try
+                    {
+                        var tempExe = DownloadService.Instance.GetTempFilePath(MinioDefaults.DownloadFileName);
+                        if (!File.Exists(tempExe))
+                            throw new FileNotFoundException("Downloaded MinIO executable not found.", tempExe);
+                        await MinioService.Instance.InstallAsync(version, tempExe, installRoot);
+                        RunOnUi(() => _mainWindow?.RefreshMinioPage());
+                        await AdminService.ShowMessageAsync(_mainWindow?.RootXamlRoot,
+                            LocalizationService.Tr("Minio.Install.SuccessTitle"),
+                            string.Format(LocalizationService.Tr("Minio.Install.SuccessMessage"), version));
                     }
                     catch (Exception ex)
                     {

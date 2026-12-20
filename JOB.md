@@ -503,3 +503,36 @@
 - **现象**：更新完成等托盘通知左上角仍显示旧版 Logo。
 - **排查**：应用内 `Assets/logo/logo.ico`、`logo_64.png`、exe 图标、窗口任务栏图标、托盘图标均已为新 Logo；根因是 Windows 为 `Shell_NotifyIcon` 气泡通知自动生成的 AUMID 图标缓存：`HKCU\Software\Classes\AppUserModelId\NotifyIconGeneratedAumid_14960637008271387875`（`DisplayName=DaenEnv`，`IconUri=%TEMP%\NotifyIconGeneratedAumid_14960637008271387875.png`）是首次（旧 Logo 版本）通知时生成的，升级替换 exe 后不会自动刷新。
 - **修复**：`IconHelper.RefreshNotificationIconCache()` 枚举 `HKCU\Software\Classes\AppUserModelId\NotifyIconGeneratedAumid_*` 中 `DisplayName` 等于本应用名的项，按现有缓存尺寸把 `logo_64.png` 渲染为 PNG 覆写 `IconUri` 指向的缓存文件；`TrayService.Initialize()` 启动时调用。已实测用旧缓存文件覆盖后启动程序，缓存被替换为新 Logo 渲染图，Debug 构建 0 警告 0 错误。
+
+## 最新变更（第二十四轮：文件服务器新增 MinIO 模块）
+- **菜单与总览**：文件服务器新增二级项 MinIO（`Page.MinIO`），图标 `Assets/icons/ic_minio.png`（红底白色 MinIO logo）；`MainWindow` 接入 `minio` 页面、激活刷新、语言刷新；`OverviewPage` 服务卡片新增 MinIO（运行中显示绑定地址+API/控制台地址并支持一键停止，已安装计数 +1）。
+- **固定版本**：`MinioDefaults.Version = RELEASE.2025-04-22T22-12-26Z`（阉割版之前保留完整旧版控制台的最后版本）；下载地址 `https://github.com/minio/minio/releases/download/RELEASE.2025-04-22T22-12-26Z/minio.windows-amd64.RELEASE.2025-04-22T22-12-26Z.exe`；不提供版本列表/升级。
+- **服务层** `Services/MinioService.cs` + 模型 `Models/MinioModels.cs`：
+  - 安装到 `<MinioInstallDir 或 exe同级\Extensions\MinIO>\<版本>\minio.exe`；配置 `data/config/minio.json`（BindAddress、ApiPort=9000、ConsolePort=9001、DataDirectory、AccessKey/SecretKey=minioadmin）；默认数据目录 `data/minio/data`；日志 `data/logs/minio.log`；
+  - 启动 `minio.exe server <dataDir> --address <bind:apiPort> --console-address <bind:consolePort>`，凭据通过 `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` 环境变量，`MINIO_UPDATE=off`；启动前检查 API/控制台端口占用并等待两个端口就绪；停止使用进程树 Kill；状态通过进程路径探测；
+  - 配置校验：端口 1-65535 且 API 与控制台端口不同、监听地址有效、账号 ≥3 字符、密钥 ≥8 字符、数据目录为绝对路径；原始 JSON 保存严格校验；常用配置/原始配置保存时如运行中自动停止→保存→重启；
+  - 支持常用配置（监听地址/API端口/控制台端口/数据目录/访问账号/密钥）、原始 JSON 配置、日志读取/清空、卸载（保留数据目录与配置）。
+- **设置**：`AppSettings.MinioInstallDir`；设置-数据新增“MinIO 安装目录”卡片（复用 `AddDbInstallDirCard`，默认 exe 同级 `Extensions\MinIO`）。
+- **界面**：`Views/MinioPage.cs` 未安装时显示固定版本安装卡片（下载/下载中/已下载/安装/安装中流程，复用 MySql 状态与按钮文案，显示进度与错误，安装目录无效时提示并可“去设置”）；已安装后显示状态徽章/API 地址、启动停止、卸载（运行中禁用）、详情（版本/API/控制台地址/端口/监听地址/安装时间/账号密钥/数据目录/配置/日志/安装目录）与管理操作（常用配置、修改配置文件、查看日志、复制连接信息、打开安装目录、打开数据目录）；`Views/MinioToolWindows.cs` 实现三个子窗口；下载完成后自动安装受 `AutoInstallAfterDownload` 控制且回调独立于页面生命周期，无写权限时走 `install-minio` 提权重启恢复，安装成功发送托盘通知。
+- **退出行为**：`KeepServicesRunningOnExit=false` 时同步停止 MinIO。
+- 语言包中英同步新增 57 键，共 1385 键完全一致。
+- **实测**：真实版本（121,008,640 字节）下载并安装到自定义目录、启动后 API 9000/控制台 9001 健康检查 200；常用配置修改账号/密钥后重启（日志无默认凭据警告）、运行中改端口 19000/19001 自动停止重启成功、停止后卸载删除安装目录并回到安装视图；设置-数据 MinIO 安装目录卡片显示与保存正常；Debug 构建 0 警告 0 错误。
+
+## 踩过的坑（第二十四轮补充）
+- **stderr 日志级别**：MinIO 的普通启动信息也输出到 stderr，`ErrorDataReceived` 不能全部记为 ERROR；仅包含 ERROR/FATAL 的行记 Error，其余记 Info。
+- **端口就绪探测**：绑定 `localhost` 时可能解析为 IPv4/IPv6，探测保留主机名交给 `TcpClient` 依次尝试；`0.0.0.0` 用 `127.0.0.1` 探测，局域网 IP 直接探测该 IP。
+- **版本固定原因**：20250524 之后新版 Console 被精简（基本只剩 Bucket 管理），因此固定使用阉割之前的最后一个版本 `RELEASE.2025-04-22T22-12-26Z`，避免升级后控制台功能缺失。
+- **凭据限制**：MinIO 要求 Root User 至少 3 个字符、Root Password 至少 8 个字符，配置层提前校验避免启动后才报错。
+- **路径参数传递**：启动参数使用 `ProcessStartInfo.ArgumentList` 传递，数据目录包含 `#`、空格等字符也不需要 shell 转义；安装根目录沿用 `InstallPathValidator` 与现有模块保持一致。
+
+## 调整（MinIO 存储路径与打开控制台）
+- MinIO 的数据目录、配置文件、日志文件默认改为存放在设置中配置的 MinIO 安装目录下：`<安装目录>\data`、`<安装目录>\config\minio.json`、`<安装目录>\logs\minio.log`；安装目录无效时回退默认 `Extensions\MinIO`；卸载仍只删除版本安装子目录，保留这些数据/配置/日志。
+- MinIO 已安装页面在“卸载”按钮左侧新增“打开控制台”按钮（服务运行中可用，点击用默认浏览器打开 `http://<主机>:<控制台端口>`）。
+- 语言包同步新增/更新对应中英文文案。
+
+## 界面调整（总览汇总卡片）
+- 总览顶部“环境总览”汇总卡片中，运行中服务 / 其他运行项 / 已安装实例三项统计从标题下方移到卡片右侧横排显示。
+
+## 最新变更（版本 1.0.2）
+- `README.md` / `README_EN.md` 同步补充 MinIO 模块说明（固定版本、安装/启停/配置/日志/打开控制台、默认存储路径）以及设置-数据安装目录与目录说明更新。
+- 版本号更新为 1.0.2：`DaenEnv/DaenEnv.csproj`（Version 1.0.2 / ApplicationVersion 1.0.2.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.2"`、`app.manifest` 1.0.2.0。

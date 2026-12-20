@@ -642,6 +642,13 @@ internal static class SettingsPages
             value => { settings.NginxInstallDir = value; SettingsService.Instance.Save(); },
             () => NginxService.DefaultInstallDir);
 
+        AddDbInstallDirCard(
+            "Settings.Data.MinioDir", "Settings.Data.MinioDir.Sub",
+            "MinIO",
+            () => settings.MinioInstallDir,
+            value => { settings.MinioInstallDir = value; SettingsService.Instance.Save(); },
+            () => MinioService.DefaultInstallDir);
+
         void AddDbInstallDirCard(
             string titleKey, string subKey, string displayName,
             Func<string> getStored, Action<string> setStored, Func<string> getDefaultDir)

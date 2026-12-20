@@ -29,6 +29,7 @@ public static class IconHelper
     public const string IconRedisResource = "DaenEnv.Assets.icons.ic_redis.png";
     public const string IconFtpResource = "DaenEnv.Assets.icons.ic_ftp.png";
     public const string IconWebDavResource = "DaenEnv.Assets.icons.ic_webdav.png";
+    public const string IconMinioResource = "DaenEnv.Assets.icons.ic_minio.png";
     public const string IconNginxSubResource = "DaenEnv.Assets.icons.ic_nginx_sub.png";
     public const string IconSiteResource = "DaenEnv.Assets.icons.ic_site.png";
 

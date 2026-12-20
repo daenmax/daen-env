@@ -72,6 +72,8 @@ public sealed class OverviewPage : UserControl
         FtpService.Instance.ConfigChanged += OnExternalStateChanged;
         WebDavService.Instance.StateChanged += OnExternalStateChanged;
         WebDavService.Instance.ConfigChanged += OnExternalStateChanged;
+        MinioService.Instance.StateChanged += OnExternalStateChanged;
+        MinioService.Instance.ConfigChanged += OnExternalStateChanged;
         LocalProxyService.Instance.Changed += OnExternalStateChanged;
         PortForwardService.Instance.Changed += OnExternalStateChanged;
         // MySQL / PostgreSQL / Redis 共用 DbCatalogService 的 CatalogChanged 事件，订阅一次即可
@@ -322,6 +324,10 @@ public sealed class OverviewPage : UserControl
             Margin = new Thickness(0, 0, 0, 12)
         };
 
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
         var left = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
 
         var titleRow = new StackPanel
@@ -349,12 +355,16 @@ public sealed class OverviewPage : UserControl
             Opacity = 0.68,
             TextWrapping = TextWrapping.Wrap
         });
+        grid.Children.Add(left);
 
+        // 统计项横排放在卡片右侧
         var stats = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 24,
-            Margin = new Thickness(0, 4, 0, 0)
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(16, 0, 0, 0)
         };
         stats.Children.Add(BuildStatBlock(
             $"{snapshot.RunningServiceCategories} / {snapshot.ServiceCategoryCount}",
@@ -365,9 +375,10 @@ public sealed class OverviewPage : UserControl
         stats.Children.Add(BuildStatBlock(
             snapshot.InstalledInstances.ToString(),
             LocalizationService.Tr("Overview.Stat.InstalledInstances")));
-        left.Children.Add(stats);
+        Grid.SetColumn(stats, 1);
+        grid.Children.Add(stats);
 
-        card.Child = left;
+        card.Child = grid;
         return card;
     }
 
@@ -824,6 +835,34 @@ public sealed class OverviewPage : UserControl
             FooterText = webDavRunning
                 ? LocalizationService.Tr("Overview.Service.BuiltIn")
                 : LocalizationService.Tr("Overview.Service.NotRunningHint")
+        });
+
+        // ===== MinIO =====
+        var minio = new List<InstalledMinio>();
+        try { minio = MinioService.Instance.ScanInstalled(); } catch { /* 忽略 */ }
+        installedInstances += minio.Count;
+        var minioService = MinioService.Instance;
+        var minioRows = new List<RunningRow>();
+        if (minio.Count > 0 && minioService.IsRunning)
+        {
+            minioRows.Add(new RunningRow
+            {
+                Key = "minio",
+                Title = $"{minioService.BindAddress}:{minioService.ApiPort}",
+                Detail = $"{minioService.GetApiUrl()} · {minioService.GetConsoleUrl()}",
+                Stop = () => minioService.StopAsync()
+            });
+        }
+        services.Add(new ServiceCardData
+        {
+            Name = MinioDefaults.ProtocolName,
+            IconResource = IconHelper.IconMinioResource,
+            HasInstallation = minio.Count > 0,
+            Running = minioRows.Count > 0,
+            Rows = minioRows,
+            FooterText = minio.Count > 0
+                ? string.Format(LocalizationService.Tr("Overview.Service.InstalledCount"), minio.Count)
+                : LocalizationService.Tr("Overview.Service.NotInstalledHint")
         });
 
         // ===== Nginx =====

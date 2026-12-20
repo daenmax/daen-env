@@ -8,10 +8,10 @@ DaenEnv is a desktop environment management tool for Windows developers. It prov
 
 ## ✨ Highlights
 
-- 🧭 **Overview dashboard**: Shows the current default Java, status of all databases / file servers / Nginx, plus local network proxies and port forwarding, with per-item stop and one-click stop for each section.
+- 🧭 **Overview dashboard**: Shows the current default Java, status of all databases / file servers (FTP/WebDAV/MinIO) / Nginx, plus local network proxies and port forwarding, with per-item stop and one-click stop for each section.
 - ☕ **Java environment management**: OpenJDK JDK, Oracle JDK and Azul Zulu; download/install multiple versions, switch the default, and maintain the system `JAVA_HOME`.
 - 🗄️ **Database management**: Install, start/stop, configure, and manage databases and users for MySQL, PostgreSQL and Redis.
-- 🌐 **File servers**: In-process FTP and WebDAV servers with no extra software required; manage users, root directories, permissions and connection info.
+- 🌐 **File servers**: In-process FTP and WebDAV servers with no extra software required; also manages MinIO object storage (S3-compatible) download, installation, start/stop and configuration.
 - 🚀 **Web server & sites**: Nginx version management, main config editing, reload, and visual management of reverse proxies and static websites.
 - 🧰 **Utilities**: HOST file editor & backups, Git identities, local network proxy, port forwarding, port scan, port check, and `node_modules` cleanup.
 - 🎨 **Modern UI**: WinUI 3 with Acrylic/Mica backdrops, system/light/dark themes, and instant Chinese/English switching.
@@ -26,7 +26,7 @@ The app opens on the Overview page by default, giving you a single screen for th
 
 - Top summary: running services, other running items, and installed instances.
 - Development environment: current default Java (read from system `JAVA_HOME` and JDK `release` file).
-- Service status: MySQL, PostgreSQL, Redis, FTP, WebDAV and Nginx status, version/port info; stop individual instances or use one-click stop for the whole group.
+- Service status: MySQL, PostgreSQL, Redis, FTP, WebDAV, MinIO and Nginx status, version/port info; stop individual instances or use one-click stop for the whole group.
 - Other running items: network proxies and port forwarding; stop individual items or use one-click stop for the group.
 
 ![Overview](预览/1.png)
@@ -86,7 +86,7 @@ PostgreSQL also supports version installation, start/stop, common configuration,
 
 ## 🌐 File Servers
 
-FTP and WebDAV servers run inside the app process — no third-party servers to deploy:
+FTP and WebDAV servers run inside the app process, and MinIO object storage (S3-compatible) download, installation, start/stop and configuration management is integrated as well:
 
 - Start/stop, common config, raw config editor, user management, root directory management, log viewer, copy connection info and open root directory.
 - Each user can have an independent root directory, read/write or read-only permission, and enabled/disabled state.
@@ -105,6 +105,13 @@ Configurable port, bind address, IPv6, max connections, idle timeout and passive
 Configurable port, bind address, IPv6, path prefix (e.g. `/webdav`), anonymous read-only access and user management.
 
 ![WebDAV page](预览/12.png)
+
+### MinIO
+
+- Supports the fixed release `RELEASE.2025-04-22T22-12-26Z` (the last build before the console was slimmed down, keeping the full legacy console), with download, installation, uninstall and reinstall after uninstall.
+- Default API port `9000` and console port `9001`; configurable listen address, API/console ports, data directory, access key (Root User) and secret key (Root Password).
+- Supports start/stop, common config, config file editor, log viewer, copying connection info, opening the console (opens the web console in the default browser), and opening the install/data directories.
+- The data directory, configuration file and log file are stored by default under the MinIO install directory configured in Settings: `data\`, `config\minio.json` and `logs\minio.log`.
 
 ---
 
@@ -203,7 +210,7 @@ Supports **Reverse Proxy** and **Static Website** sites, automatically generatin
 | --- | --- |
 | **General** | UI language, app network proxy (none/system/HTTP/SOCKS5), GitHub accelerator, update policy and channel, max concurrent downloads, auto-install after download, keep services running on exit. |
 | **Appearance** | Theme (system/light/dark), window backdrop (Acrylic/Mica), custom app title. |
-| **Data** | View/open the current data directory, change and migrate the data directory (restart required), and set install directories for Java / MySQL / PostgreSQL / Redis / Nginx. |
+| **Data** | View/open the current data directory, change and migrate the data directory (restart required), and set install directories for Java / MySQL / PostgreSQL / Redis / Nginx / MinIO. |
 | **About** | Project homepage, current version, check for updates and install updates. |
 
 | General | Appearance |
@@ -251,7 +258,7 @@ Supports **Reverse Proxy** and **Static Website** sites, automatically generatin
 
 ## 🟢 Portable & Green
 
-- **Everything stays in the app folder**: by default, settings, cache, downloaded files, database / file server / Nginx data and logs are all stored in the `data` folder next to the executable, without scattering files elsewhere in the system.
+- **Everything stays in the app folder**: by default, settings, cache, downloaded files, database / file server / Nginx data and logs are all stored in the `data` folder next to the executable (MinIO's data directory, config and logs are stored by default in the `Extensions\MinIO` install directory next to the executable), without scattering files elsewhere in the system.
 - **Fully portable**: no installer is required, and no startup entries, scheduled tasks or Windows services are created; no registry configuration is written. Exit the app from the tray and delete the whole folder to clean up completely.
 - **System changes only on request**: system-level actions such as Set as default Java (writing `JAVA_HOME` / `Path`), editing the system hosts file or syncing site hosts only run when you explicitly trigger them, after the elevation prompt.
 - To store data on another drive, change and migrate the data directory in **Settings → Data**; in that case only a data-directory pointer is kept at `%LocalAppData%\DaenEnv\datadir.txt`.
@@ -286,7 +293,9 @@ The default data directory is the `data` folder next to the `exe` (a custom data
 - `cache/`: remote version catalog cache and app icon cache
 - `temp/`: temporary download files and downloaded installers
 - `download/`: download task records
-- `logs/`: service logs such as FTP/WebDAV
+- `logs/`: in-process service logs such as FTP/WebDAV
+
+> MinIO's data directory, config file and log file are stored by default under the MinIO install directory configured in Settings (default: `data\`, `config\minio.json` and `logs\minio.log` under `Extensions\MinIO` next to the exe).
 
 When changing the data directory, the target directory must be empty or not exist, and cannot be a parent or child of the current data directory; a restart is required after migration.
 
@@ -300,6 +309,7 @@ When changing the data directory, the target directory must be empty or not exis
   - `remote/java.json`: Java vendors, versions and download URLs
   - `remote/db.json`: MySQL / PostgreSQL / Redis versions and download URLs
   - `remote/web.json`: Nginx versions and download URLs
+- MinIO is fixed to `RELEASE.2025-04-22T22-12-26Z` and downloaded directly from the GitHub Release assets; it is not configured in the `remote/` catalogs.
 
 ---
 
