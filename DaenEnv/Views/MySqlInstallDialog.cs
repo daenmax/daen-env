@@ -30,7 +30,6 @@ public sealed class MySqlInstallDialog : ContentDialog
     private readonly Dictionary<string, RowControls> _rows = new();
     private readonly Dictionary<string, string> _installingStatus = new();
     private readonly Dictionary<string, string> _rowErrors = new();
-    private readonly HashSet<string> _autoInstallPending = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherQueueTimer _refreshTimer;
     private bool _closed;
 
@@ -347,51 +346,6 @@ public sealed class MySqlInstallDialog : ContentDialog
                 row.StatusText.Text = error;
             }
         }
-
-        TryAutoInstall();
-    }
-
-    /// <summary>设置开启“下载完成后自动安装”时，新下载完成的版本自动进入安装流程</summary>
-    private void TryAutoInstall()
-    {
-        if (_closed || _autoInstallPending.Count == 0) return;
-        if (!SettingsService.Instance.Settings.AutoInstallAfterDownload)
-        {
-            _autoInstallPending.Clear();
-            return;
-        }
-
-        var tasks = DownloadService.Instance.GetTasks();
-        foreach (var version in _autoInstallPending.ToList())
-        {
-            if (_installingStatus.ContainsKey(version) || !_rows.TryGetValue(version, out var row))
-                continue;
-
-            var download = row.Download;
-            var task = tasks.FirstOrDefault(t =>
-                t.Url.Equals(download.Url, StringComparison.OrdinalIgnoreCase) &&
-                t.Status != DownloadStatus.Removed);
-            if (task == null || task.IsActive || task.Status != DownloadStatus.Completed)
-                continue;
-
-            if (_rowErrors.ContainsKey(version))
-            {
-                _autoInstallPending.Remove(version);
-                continue;
-            }
-
-            var installed = MySqlService.Instance.ScanInstalled().Any(i =>
-                i.Version.Equals(version, StringComparison.OrdinalIgnoreCase));
-            if (installed)
-            {
-                _autoInstallPending.Remove(version);
-                continue;
-            }
-            if (!IsDownloaded(download, tasks)) continue;
-
-            _autoInstallPending.Remove(version);
-            _ = InstallAsync(download);
-        }
     }
 
     private async Task OnActionClickedAsync(MySqlDownload download)
@@ -426,18 +380,150 @@ public sealed class MySqlInstallDialog : ContentDialog
             }
         }
 
-        if (!forceRedownload && SettingsService.Instance.Settings.AutoInstallAfterDownload)
-            _autoInstallPending.Add(download.Version);
+        var autoInstall = !forceRedownload && SettingsService.Instance.Settings.AutoInstallAfterDownload;
+        if (autoInstall)
+        {
+            // 通过下载完成回调自动安装：不依赖安装弹窗是否仍然打开，也不依赖界面刷新定时器。
+            DownloadService.Instance.Enqueue(
+                download.Url,
+                download.FileName,
+                0,
+                $"mysql:{download.Version}",
+                _ => AutoInstallFromDownloadAsync(download));
+        }
         else
-            _autoInstallPending.Remove(download.Version);
-
-        DownloadService.Instance.Enqueue(
-            download.Url,
-            download.FileName,
-            0,
-            $"mysql:{download.Version}");
+        {
+            DownloadService.Instance.Enqueue(
+                download.Url,
+                download.FileName,
+                0,
+                $"mysql:{download.Version}");
+        }
 
         App.RunOnUi(UpdateAllRows);
+    }
+
+    /// <summary>
+    /// 下载完成后的自动安装（在后台线程执行）：
+    /// 即使安装弹窗已关闭，只要设置了“下载完成后自动安装”，仍会继续安装并刷新页面/托盘通知。
+    /// </summary>
+    private async Task AutoInstallFromDownloadAsync(MySqlDownload download)
+    {
+        if (!SettingsService.Instance.Settings.AutoInstallAfterDownload) return;
+        if (MySqlService.Instance.ScanInstalled().Any(i =>
+                i.Version.Equals(download.Version, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
+        if (!File.Exists(tempZip)) return;
+
+        var installRoot = MySqlService.Instance.ResolveInstallRoot();
+        if (string.IsNullOrEmpty(installRoot))
+        {
+            await ShowBackgroundErrorAsync(string.Format(
+                LocalizationService.Tr("MySql.Install.Failed"),
+                LocalizationService.Tr("Db.InstallDirRequired.Title")));
+            return;
+        }
+
+        if (!AdminService.IsAdmin() && !AdminService.IsDirectoryWritable(installRoot))
+        {
+            await RequestElevationOnUiAsync(download.Version, installRoot);
+            return;
+        }
+
+        SetInstallingStatus(download.Version, "MySql.Status.Extracting");
+        try
+        {
+            await MySqlService.Instance.InstallAsync(
+                download.Version, tempZip, installRoot,
+                statusKey => SetInstallingStatus(download.Version, statusKey));
+            ClearInstallingStatus(download.Version);
+            App.RunOnUi(() =>
+            {
+                _page.RefreshNow();
+                if (!_closed) UpdateAllRows();
+                App.Instance.ShowTrayNotification(
+                    LocalizationService.Tr("MySql.Install.SuccessTitle"),
+                    string.Format(LocalizationService.Tr("MySql.Install.SuccessMessage"), download.Version));
+            });
+        }
+        catch (MySqlPortOccupiedException ex)
+        {
+            ClearInstallingStatus(download.Version);
+            var message = string.Format(LocalizationService.Tr("MySql.PortOccupied"), ex.Port);
+            App.RunOnUi(() =>
+            {
+                _rowErrors[download.Version] = message;
+                if (!_closed) UpdateAllRows();
+                _page.RefreshNow();
+            });
+            await ShowBackgroundErrorAsync(message, LocalizationService.Tr("MySql.InstallFailed.Title"));
+        }
+        catch (Exception ex)
+        {
+            ClearInstallingStatus(download.Version);
+            var message = string.Format(LocalizationService.Tr("MySql.Install.Failed"), ex.Message);
+            App.RunOnUi(() =>
+            {
+                _rowErrors[download.Version] = message;
+                if (!_closed) UpdateAllRows();
+                _page.RefreshNow();
+            });
+            await ShowBackgroundErrorAsync(message, LocalizationService.Tr("MySql.InstallFailed.Title"));
+        }
+    }
+
+    /// <summary>后台线程需要的提权对话框：切回 UI 线程关闭弹窗并弹出管理员权限提示</summary>
+    private async Task RequestElevationOnUiAsync(string version, string installRoot)
+    {
+        var tcs = new TaskCompletionSource();
+        App.RunOnUi(async () =>
+        {
+            try
+            {
+                CloseDialogSilently();
+                await Task.Delay(250);
+                var root = App.Instance.MainWindow.RootXamlRoot ?? _xamlRoot;
+                await AdminService.RequireAdminAsync(root, "install-mysql", version, installRoot);
+            }
+            finally
+            {
+                tcs.TrySetResult();
+            }
+        });
+        await tcs.Task;
+    }
+
+    /// <summary>后台线程的错误提示对话框</summary>
+    private async Task ShowBackgroundErrorAsync(string message, string? title = null)
+    {
+        var tcs = new TaskCompletionSource();
+        App.RunOnUi(async () =>
+        {
+            try
+            {
+                CloseDialogSilently();
+                await Task.Delay(250);
+                var root = App.Instance.MainWindow.RootXamlRoot ?? _xamlRoot;
+                await ErrorDialogHelper.ShowCopyableAsync(
+                    root, title ?? LocalizationService.Tr("Common.Error"), message);
+            }
+            finally
+            {
+                tcs.TrySetResult();
+            }
+        });
+        await tcs.Task;
+    }
+
+    private void CloseDialogSilently()
+    {
+        _closed = true;
+        _refreshTimer.Stop();
+        DownloadService.Instance.Changed -= OnDownloadChanged;
+        MySqlService.Instance.CatalogChanged -= OnCatalogChanged;
+        try { Hide(); } catch { /* 忽略 */ }
     }
 
     /// <summary>点击“安装”：解压 + 生成配置 + 初始化数据库 + 设置 root 密码</summary>

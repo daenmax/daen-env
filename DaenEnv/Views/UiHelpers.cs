@@ -142,6 +142,23 @@ public static class UiHelpers
         }
     }
 
+    /// <summary>
+    /// 选择文件（Win32 通用对话框，管理员权限下也可弹出）。
+    /// </summary>
+    public static Task<string?> PickFileAsync(Window window, string? initialPath, string? title = null)
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            var dialogTitle = title ?? LocalizationService.Tr("UrlProtocol.BrowseDialog.Title");
+            return Task.FromResult(FolderPickerService.PickFile(hwnd, initialPath, dialogTitle));
+        }
+        catch
+        {
+            return Task.FromResult<string?>(null);
+        }
+    }
+
     /// <summary>创建横排带间距的小容器</summary>
     public static StackPanel Row(double spacing = 8) => new()
     {

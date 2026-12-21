@@ -12,6 +12,7 @@ public static class FolderPickerService
     private const uint FOS_PICKFOLDERS = 0x00000020;
     private const uint FOS_FORCEFILESYSTEM = 0x00000040;
     private const uint FOS_PATHMUSTEXIST = 0x00000800;
+    private const uint FOS_FILEMUSTEXIST = 0x00001000;
     private const uint SIGDN_FILESYSPATH = 0x80058000;
 
     private static readonly Guid ClsidFileOpenDialog = new("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7");
@@ -43,6 +44,62 @@ public static class FolderPickerService
             }
 
             // 取消时返回 HRESULT_FROM_WIN32(ERROR_CANCELLED)，不抛异常
+            if (dialog.Show(ownerHwnd) != 0) return null;
+
+            dialog.GetResult(out var result);
+            if (result == null) return null;
+            try
+            {
+                result.GetDisplayName(SIGDN_FILESYSPATH, out var pathPtr);
+                if (pathPtr == IntPtr.Zero) return null;
+                try
+                {
+                    return Marshal.PtrToStringUni(pathPtr);
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(pathPtr);
+                }
+            }
+            finally
+            {
+                ReleaseComObject(result);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (dialog != null) ReleaseComObject(dialog);
+        }
+    }
+
+    /// <summary>弹出文件选择对话框；取消或失败返回 null</summary>
+    public static string? PickFile(IntPtr ownerHwnd, string? initialPath, string? title = null)
+    {
+        IFileOpenDialog? dialog = null;
+        try
+        {
+            var comType = Type.GetTypeFromCLSID(ClsidFileOpenDialog);
+            if (comType == null) return null;
+            dialog = (IFileOpenDialog)Activator.CreateInstance(comType)!;
+
+            dialog.GetOptions(out var options);
+            dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST);
+
+            if (!string.IsNullOrWhiteSpace(title))
+                dialog.SetTitle(title);
+
+            var initialFolder = ResolveInitialFolder(initialPath);
+            if (initialFolder != null)
+            {
+                try { dialog.SetFolder(initialFolder); }
+                catch { /* 初始目录不可用时使用系统默认位置 */ }
+                finally { ReleaseComObject(initialFolder); }
+            }
+
             if (dialog.Show(ownerHwnd) != 0) return null;
 
             dialog.GetResult(out var result);

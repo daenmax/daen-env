@@ -25,7 +25,6 @@ public sealed class PostgreSqlInstallDialog : ContentDialog
     private readonly Dictionary<string, RowControls> _rows = new();
     private readonly Dictionary<string, string> _installingStatus = new();
     private readonly Dictionary<string, string> _rowErrors = new();
-    private readonly HashSet<string> _autoInstallPending = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherQueueTimer _refreshTimer;
     private bool _closed;
 
@@ -306,49 +305,6 @@ public sealed class PostgreSqlInstallDialog : ContentDialog
             if (_rowErrors.TryGetValue(version, out var error) && !_installingStatus.ContainsKey(version))
                 row.StatusText.Text = error;
         }
-
-        TryAutoInstall();
-    }
-
-    private void TryAutoInstall()
-    {
-        if (_closed || _autoInstallPending.Count == 0) return;
-        if (!SettingsService.Instance.Settings.AutoInstallAfterDownload)
-        {
-            _autoInstallPending.Clear();
-            return;
-        }
-
-        var tasks = DownloadService.Instance.GetTasks();
-        foreach (var version in _autoInstallPending.ToList())
-        {
-            if (_installingStatus.ContainsKey(version) || !_rows.TryGetValue(version, out var row))
-                continue;
-
-            var download = row.Download;
-            var task = tasks.FirstOrDefault(t =>
-                t.Url.Equals(download.Url, StringComparison.OrdinalIgnoreCase) &&
-                t.Status != DownloadStatus.Removed);
-            if (task == null || task.IsActive || task.Status != DownloadStatus.Completed)
-                continue;
-
-            if (_rowErrors.ContainsKey(version))
-            {
-                _autoInstallPending.Remove(version);
-                continue;
-            }
-            var installed = PostgreSqlService.Instance.ScanInstalled().Any(i =>
-                i.Version.Equals(version, StringComparison.OrdinalIgnoreCase));
-            if (installed)
-            {
-                _autoInstallPending.Remove(version);
-                continue;
-            }
-            if (!IsDownloaded(download, tasks)) continue;
-
-            _autoInstallPending.Remove(version);
-            _ = InstallAsync(download);
-        }
     }
 
     private async Task OnActionClickedAsync(PostgreSqlDownload download)
@@ -378,13 +334,128 @@ public sealed class PostgreSqlInstallDialog : ContentDialog
                 DownloadService.Instance.Remove(existing);
         }
 
-        if (!forceRedownload && SettingsService.Instance.Settings.AutoInstallAfterDownload)
-            _autoInstallPending.Add(download.Version);
+        var autoInstall = !forceRedownload && SettingsService.Instance.Settings.AutoInstallAfterDownload;
+        if (autoInstall)
+        {
+            // 通过下载完成回调自动安装：不依赖安装弹窗是否仍然打开，也不依赖界面刷新定时器。
+            DownloadService.Instance.Enqueue(
+                download.Url,
+                download.FileName,
+                0,
+                $"postgresql:{download.Version}",
+                _ => AutoInstallFromDownloadAsync(download));
+        }
         else
-            _autoInstallPending.Remove(download.Version);
-
-        DownloadService.Instance.Enqueue(download.Url, download.FileName, 0, $"postgresql:{download.Version}");
+        {
+            DownloadService.Instance.Enqueue(
+                download.Url,
+                download.FileName,
+                0,
+                $"postgresql:{download.Version}");
+        }
         App.RunOnUi(UpdateAllRows);
+    }
+
+    /// <summary>
+    /// 下载完成后的自动安装（在后台线程执行）：
+    /// 即使安装弹窗已关闭，只要设置了“下载完成后自动安装”，仍会继续安装并刷新页面/托盘通知。
+    /// </summary>
+    private async Task AutoInstallFromDownloadAsync(PostgreSqlDownload download)
+    {
+        if (!SettingsService.Instance.Settings.AutoInstallAfterDownload) return;
+        if (PostgreSqlService.Instance.ScanInstalled().Any(i =>
+                i.Version.Equals(download.Version, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        var tempZip = DownloadService.Instance.GetTempFilePath(download.FileName);
+        if (!File.Exists(tempZip)) return;
+
+        var installRoot = PostgreSqlService.Instance.ResolveInstallRoot();
+        if (string.IsNullOrEmpty(installRoot))
+        {
+            await ShowBackgroundErrorAsync(string.Format(
+                LocalizationService.Tr("PostgreSql.Install.Failed"),
+                LocalizationService.Tr("Db.InstallDirRequired.Title")));
+            return;
+        }
+
+        if (!AdminService.IsAdmin() && !AdminService.IsDirectoryWritable(installRoot))
+        {
+            await RequestElevationOnUiAsync(download.Version, installRoot);
+            return;
+        }
+
+        SetInstallingStatus(download.Version, "PostgreSql.Status.Extracting");
+        try
+        {
+            await PostgreSqlService.Instance.InstallAsync(
+                download.Version, tempZip, installRoot,
+                statusKey => SetInstallingStatus(download.Version, statusKey));
+            ClearInstallingStatus(download.Version);
+            App.RunOnUi(() =>
+            {
+                _page.RefreshNow();
+                if (!_closed) UpdateAllRows();
+                App.Instance.ShowTrayNotification(
+                    LocalizationService.Tr("PostgreSql.Install.SuccessTitle"),
+                    string.Format(LocalizationService.Tr("PostgreSql.Install.SuccessMessage"), download.Version));
+            });
+        }
+        catch (Exception ex)
+        {
+            ClearInstallingStatus(download.Version);
+            var message = string.Format(LocalizationService.Tr("PostgreSql.Install.Failed"), ex.Message);
+            App.RunOnUi(() =>
+            {
+                _rowErrors[download.Version] = message;
+                if (!_closed) UpdateAllRows();
+                _page.RefreshNow();
+            });
+            await ShowBackgroundErrorAsync(message);
+        }
+    }
+
+    /// <summary>后台线程需要的提权对话框：切回 UI 线程关闭弹窗并弹出管理员权限提示</summary>
+    private async Task RequestElevationOnUiAsync(string version, string installRoot)
+    {
+        var tcs = new TaskCompletionSource();
+        App.RunOnUi(async () =>
+        {
+            try
+            {
+                CloseDialogSilently();
+                await Task.Delay(250);
+                var root = App.Instance.MainWindow.RootXamlRoot ?? _xamlRoot;
+                await AdminService.RequireAdminAsync(root, "install-postgresql", version, installRoot);
+            }
+            finally
+            {
+                tcs.TrySetResult();
+            }
+        });
+        await tcs.Task;
+    }
+
+    /// <summary>后台线程的错误提示对话框</summary>
+    private async Task ShowBackgroundErrorAsync(string message)
+    {
+        var tcs = new TaskCompletionSource();
+        App.RunOnUi(async () =>
+        {
+            try
+            {
+                CloseDialogSilently();
+                await Task.Delay(250);
+                var root = App.Instance.MainWindow.RootXamlRoot ?? _xamlRoot;
+                await ErrorDialogHelper.ShowCopyableAsync(
+                    root, LocalizationService.Tr("PostgreSql.InstallFailed.Title"), message);
+            }
+            finally
+            {
+                tcs.TrySetResult();
+            }
+        });
+        await tcs.Task;
     }
 
     private async Task InstallAsync(PostgreSqlDownload download)

@@ -65,6 +65,7 @@ public sealed class MainWindow : Window
     private PortScanPage? _portScanPage;
     private PortCheckPage? _portCheckPage;
     private NodeModulesPage? _nodeModulesPage;
+    private UrlProtocolPage? _urlProtocolPage;
     private DispatcherQueueTimer? _pulseTimer;
     private bool _pulseOn;
     private bool _closeDialogShowing;
@@ -138,6 +139,8 @@ public sealed class MainWindow : Window
                 _portCheckPage?.RefreshNow();
             else if (CurrentPageTag == "nodemodules")
                 _nodeModulesPage?.RefreshNow();
+            else if (CurrentPageTag == "urlprotocol")
+                _urlProtocolPage?.RefreshNow();
         };
         _rootGrid.SizeChanged += (_, args) =>
         {
@@ -338,7 +341,8 @@ public sealed class MainWindow : Window
                 new("Page.PortForward", "portforward", null),
                 new("Page.PortScan", "portscan", null),
                 new("Page.PortCheck", "portcheck", null),
-                new("Page.NodeModules", "nodemodules", null)
+                new("Page.NodeModules", "nodemodules", null),
+                new("Page.UrlProtocol", "urlprotocol", null)
             })
         };
     }
@@ -626,6 +630,10 @@ public sealed class MainWindow : Window
                 _nodeModulesPage ??= new NodeModulesPage();
                 _nodeModulesPage.RefreshNow();
                 return _nodeModulesPage;
+            case "urlprotocol":
+                _urlProtocolPage ??= new UrlProtocolPage();
+                _urlProtocolPage.RefreshNow();
+                return _urlProtocolPage;
             default:
                 return BuildPlaceholderPage(pageTag);
         }
@@ -805,6 +813,7 @@ public sealed class MainWindow : Window
         _portScanPage?.RefreshLocalization();
         _portCheckPage?.RefreshLocalization();
         _nodeModulesPage?.RefreshLocalization();
+        _urlProtocolPage?.RefreshLocalization();
 
         if (!_categoryByLeafTag.ContainsKey(CurrentPageTag) &&
             !CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))

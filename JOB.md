@@ -537,3 +537,31 @@
 - `README.md` / `README_EN.md` 同步补充 MinIO 模块说明（固定版本、安装/启停/配置/日志/打开控制台、默认存储路径）以及设置-数据安装目录与目录说明更新。
 - 版本号更新为 1.0.2：`DaenEnv/DaenEnv.csproj`（Version 1.0.2 / ApplicationVersion 1.0.2.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.2"`、`app.manifest` 1.0.2.0。
 - 新增更新日志：`updateLog/1.0.2_zh_cn.md`、`updateLog/1.0.2_en_us.md`（MinIO 模块、总览统计布局与文档版本更新）。
+
+## 最新变更（第二十五轮：修复自动安装丢失、常用功能新增 URL Protocol）
+
+### 修复：关闭安装版本列表弹窗后下载完成不自动安装
+- **根因**：Java / MySQL / PostgreSQL / Redis 安装弹窗仍使用弹窗内 `_autoInstallPending` + 刷新定时器 `TryAutoInstall`，弹窗关闭后 `_closed=true`，待安装集合随弹窗丢失且定时器停止，下载完成后只落盘不自动安装。
+- **修复**：四个安装弹窗的 `StartDownload` 改为与 Nginx 一致的 `DownloadService.Enqueue(..., onCompleted)` 回调方式，新增 `AutoInstallFromDownloadAsync`；自动安装独立于弹窗生命周期与刷新定时器，弹窗关闭后仍继续安装并刷新页面、发送托盘通知。
+- 需要管理员权限时通过 UI 线程关闭弹窗并调用 `AdminService.RequireAdminAsync`（pending action 分别保持 `install-java` / `install-mysql` / `install-postgresql` / `install-redis`）；安装失败显示可复制日志错误框；新增 `RequestElevationOnUiAsync` / `ShowBackgroundErrorAsync` / `CloseDialogSilently` 辅助方法。
+
+### 新增：常用功能 - URL Protocol
+- **菜单**：常用功能右侧菜单新增 `URL Protocol`（`Page.UrlProtocol`，页面 tag `urlprotocol`，链接图标 `\uE71B`）；`MainWindow` 接入页面创建、窗口激活刷新与语言切换刷新。
+- **模型与服务**：`Models/UrlProtocolModels.cs`（`UrlProtocolEntry` / `UrlProtocolDefaults`）+ `Services/UrlProtocolService.cs`。
+  - 参考 xifangczy/URLProtocol 的注册表结构，但**直接注册到目标程序**（本软件不做协议中转）：`HKCU\Software\Classes\<协议名>` 默认值 `URL:<协议名> Protocol`、空值 `URL Protocol`，`shell\open\command` 默认值 `"目标程序.exe" [附加参数] "%1"`；当前用户级别，无需管理员权限。
+  - 支持列出当前用户所有 URL 协议（跳过含 `.` 的注册表项）、新增/更新（允许改协议名，旧项删除）、删除；测试打开使用系统 Shell。
+  - 命令解析兼容带引号、未加引号以及含空格未加引号的程序路径（按 `.exe/.bat/.cmd/.com/.msc/.ps1` 结尾识别），并保留用户自定义的 `%1` 位置（如 `"%1" -StartType:ed2k`）；协议名输入支持 `daen` / `daen:` / `daen://` 规范化，校验 `^[A-Za-z][A-Za-z0-9+_-]*$` 且长度 ≤64。
+- **页面与弹窗** `Views/UrlProtocolPage.cs`：列表显示协议名、示例链接、目标程序、附加参数与完整注册命令；每行有编辑/删除按钮，右键菜单包含编辑、测试打开、复制协议名/示例链接/目标程序/注册命令、删除；添加/编辑弹窗实时预览示例链接、目标程序与注册命令，目标程序支持“浏览”选择（新增 `FolderPickerService.PickFile` + `UiHelpers.PickFileAsync`，管理员权限下也可用）。
+- **文案**：中英文新增 `Page.UrlProtocol` / `UrlProtocol.*` 共 49 个键，两边各 1434 键一致。
+- **实测**：用 `C:\Users\Microsoft\Desktop\大恩URL协议测试.exe` 注册 `daen`：
+  - 注册表命令为 `"C:\Users\Microsoft\Desktop\大恩URL协议测试.exe" "%1"`；
+  - 打开 `daen:asdasdasd`：测试软件启动，“解析后的URL参数”显示 `asdasdasd`；
+  - 打开 `daen://asdasdasd`：测试软件启动，“当前进程启动参数”为 `"测试.exe" "daen://asdasdasd/"`，“解析后的URL参数”显示 `//asdasdasd/`（系统 Shell 会自动给 URL 末尾补 `/`，直接注册到目标程序时目标程序收到完整 URL）；
+  - 编辑附加参数/改回空参数、删除协议、未加引号路径解析（Clash/weixin 等）均验证通过；测试后已删除 `daen` / `daentest` 测试项与临时 harness。
+- Debug 构建 0 警告 0 错误；Release 单文件发布，截图确认 URL Protocol 页面（列出 79 项 HKCU 协议）、添加弹窗、UI 添加保存写入注册表正常。
+
+## 最新变更（版本 1.0.3）
+- **URL Protocol 筛选**：页面工具栏新增搜索输入框（`UrlProtocol.Search.Placeholder`），实时按协议名、目标程序、附加参数与完整注册命令进行不区分大小写筛选；有筛选词时列表标题显示 `匹配的协议（匹配数 / 总数）`，无匹配显示 `UrlProtocol.EmptyFiltered`；语言切换保留当前筛选词。
+- **版本号更新**：`DaenEnv/DaenEnv.csproj`（Version 1.0.3 / ApplicationVersion 1.0.3.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.3"`、`app.manifest` 1.0.3.0。
+- **更新日志**：新增 `updateLog/1.0.3_zh_cn.md`、`updateLog/1.0.3_en_us.md`（URL Protocol 模块、自动安装修复、列表筛选）。
+- 中英语言包各 1437 键，完全一致。

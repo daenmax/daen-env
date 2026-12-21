@@ -78,6 +78,7 @@ public sealed class CategoryShell : UserControl
         "portscan" => "\uE721",       // 搜索
         "portcheck" => "\uE73E",      // 检测
         "nodemodules" => "\uE74D",    // 删除
+        "urlprotocol" => "\uE71B",    // 链接
         _ => "\uE8B7"
     };
 
