@@ -9,7 +9,7 @@ namespace DaenEnv.Services;
 public static class AppInfoService
 {
     public const string AppName = "DaenEnv";
-    public const string Version = "1.0.3";
+    public const string Version = "1.0.4";
     public const string GitHubUrl = "https://github.com/daenmax/daen-env";
     public const string ReleasesApiUrl = "https://api.github.com/repos/daenmax/daen-env/releases";
     public const string ReleasesAtomUrl = "https://github.com/daenmax/daen-env/releases.atom";

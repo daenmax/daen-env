@@ -565,3 +565,14 @@
 - **版本号更新**：`DaenEnv/DaenEnv.csproj`（Version 1.0.3 / ApplicationVersion 1.0.3.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.3"`、`app.manifest` 1.0.3.0。
 - **更新日志**：新增 `updateLog/1.0.3_zh_cn.md`、`updateLog/1.0.3_en_us.md`（URL Protocol 模块、自动安装修复、列表筛选）。
 - 中英语言包各 1437 键，完全一致。
+
+## 最新变更（版本 1.0.4：退出时显示不可关闭的服务停止进度提示）
+- **新增 `Views/ExitProgressWindow.cs`**：无边框、置顶、无关闭按钮的退出进度提示窗口；`OverlappedPresenter.SetBorderAndTitleBar(false,false)`、`IsResizable/IsMaximizable/IsMinimizable=false`、`IsAlwaysOnTop=true`；`AppWindow.Closing` 中未允许时 `Cancel=true`，拦截 Alt+F4/任务栏关闭；`SetServiceName` 线程安全更新“正在退出 {0} 服务…”，`CloseForExit` 放行关闭。
+- **`App.ExitApplication` 改为异步流程**：保持方法签名不变（入口立即返回，`_exitInProgress` 防重入），`ExitApplicationCoreAsync` 在 UI 线程执行：
+  - 未勾选“退出软件时保留正在运行的服务”时，后台 `DetectRunningServices` 扫描 MySQL / PostgreSQL / Redis / Nginx / MinIO 及进程内本地代理 / 端口转发是否运行；有运行项才创建 `ExitProgressWindow`，逐个 `await Task.Run(stop)` 并更新提示文案，全部结束后关闭提示窗口；
+  - 无运行服务或勾选保留服务时静默停止仅进程内代理/转发，不闪提示窗口；
+  - 最后释放激活监听、销毁托盘、关闭主/设置/下载窗口、释放单实例互斥体并 `Current.Exit()`。
+- `LocalProxyService` / `PortForwardService` 新增 `HasRunningServices` 属性（锁内判断运行词典数量）。
+- **文案**：zh-CN / en-US 新增 `Exit.Progress.Title`、`Exit.StoppingService`、`Exit.StoppingServiceFallback`、`Exit.Service.*`（MySQL / PostgreSQL / Redis / Nginx / MinIO / LocalProxy / PortForward）共 10 键，两边一致。
+- **版本与日志**：`DaenEnv.csproj` Version 1.0.4 / ApplicationVersion 1.0.4.0、`AppInfoService.Version = "1.0.4"`、`app.manifest` 1.0.4.0；新增 `updateLog/1.0.4_zh_cn.md`、`updateLog/1.0.4_en_us.md`。
+- Debug 构建 0 警告 0 错误。

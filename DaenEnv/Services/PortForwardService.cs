@@ -149,6 +149,18 @@ public sealed class PortForwardService
         }
     }
 
+    /// <summary>是否存在正在运行的端口转发规则（供退出时判断是否需要提示退出进度）</summary>
+    public bool HasRunningServices
+    {
+        get
+        {
+            lock (_configLock)
+            {
+                return _running.Count > 0;
+            }
+        }
+    }
+
     public async Task UpdateRuleAsync(PortForwardRule rule)
     {
         var normalized = NormalizeAndValidate(rule);

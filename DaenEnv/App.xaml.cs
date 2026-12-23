@@ -226,43 +226,40 @@ public partial class App : Application
 
     #region 退出与提权重启
 
+    private bool _exitInProgress;
+
+    /// <summary>
+    /// 退出应用：按设置停止正在运行的服务（如需停止且确实有服务运行，
+    /// 会先显示不可关闭的退出进度提示窗口，逐个提示正在退出的服务），
+    /// 清理托盘/窗口/单实例互斥体后结束进程。
+    /// 本方法立即返回，实际退出流程在 UI 线程异步执行，保证提示窗口可刷新。
+    /// </summary>
     public void ExitApplication()
     {
+        if (_exitInProgress) return;
+        _exitInProgress = true;
         IsExiting = true;
 
-        // 按设置决定是否停止正在运行的数据库服务（MySQL 等）
+        var queue = UiDispatcherQueue;
+        if (queue == null || queue.HasThreadAccess)
+            _ = ExitApplicationCoreAsync();
+        else
+            queue.TryEnqueue(() => _ = ExitApplicationCoreAsync());
+    }
+
+    private async Task ExitApplicationCoreAsync()
+    {
         try
         {
+            // 按设置决定是否停止正在运行的数据库/Web 等服务（MySQL 等）
             if (!SettingsService.Instance.Settings.KeepServicesRunningOnExit)
-            {
-                // 放到后台线程同步等待，避免在 UI 线程上 await 造成死锁
-                Task.Run(async () =>
-                {
-                    await MySqlService.Instance.StopAllRunningServicesAsync();
-                    await PostgreSqlService.Instance.StopAllRunningServicesAsync();
-                    await RedisService.Instance.StopAllRunningServicesAsync();
-                    await NginxService.Instance.StopAllRunningServicesAsync();
-                    await MinioService.Instance.StopAsync();
-                }).GetAwaiter().GetResult();
-            }
+                await StopRunningServicesWithProgressAsync();
+            else
+                await StopInProcessNetworkServicesAsync();
         }
         catch
         {
             // 停止服务失败不阻塞退出
-        }
-
-        // 进程内本地代理 / 端口转发随程序退出一起停止
-        try
-        {
-            Task.Run(async () =>
-            {
-                await LocalProxyService.Instance.StopAllAsync();
-                await PortForwardService.Instance.StopAllAsync();
-            }).GetAwaiter().GetResult();
-        }
-        catch
-        {
-            // 忽略
         }
 
         try { _activationRegistration?.Unregister(null); } catch { /* 忽略 */ }
@@ -273,7 +270,127 @@ public partial class App : Application
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { /* 忽略 */ }
         try { _singleInstanceMutex?.Dispose(); } catch { /* 忽略 */ }
         _singleInstanceMutex = null;
-        Current.Exit();
+
+        // 确保在 UI 线程结束进程
+        var queue = UiDispatcherQueue;
+        if (queue == null || queue.HasThreadAccess)
+            Current.Exit();
+        else
+            queue.TryEnqueue(() => Current.Exit());
+    }
+
+    /// <summary>退出时需要停止的一个服务项</summary>
+    private sealed record ExitServiceStep(string NameKey, Func<Task> StopAsync);
+
+    /// <summary>
+    /// 停止所有正在运行的服务，并在有服务可停时显示不可关闭的退出进度提示窗口，
+    /// 逐个更新"正在退出 XXX 服务…"；没有任何服务运行时直接跳过，避免提示窗口闪现。
+    /// </summary>
+    private async Task StopRunningServicesWithProgressAsync()
+    {
+        // 在后台线程检测真正正在运行的服务，避免阻塞 UI 线程
+        var steps = await Task.Run(DetectRunningServices);
+
+        if (steps.Count == 0)
+        {
+            // 没有需要停止的外部服务，仍按原逻辑清理进程内代理/端口转发
+            await StopInProcessNetworkServicesAsync();
+            return;
+        }
+
+        var progressWindow = new ExitProgressWindow();
+        progressWindow.SetServiceName(LocalizationService.Tr(steps[0].NameKey));
+        progressWindow.Activate();
+        // 等待一帧渲染，确保提示窗口先显示出来再开始停止服务
+        await Task.Delay(80);
+
+        foreach (var step in steps)
+        {
+            progressWindow.SetServiceName(LocalizationService.Tr(step.NameKey));
+            try
+            {
+                await Task.Run(step.StopAsync);
+            }
+            catch
+            {
+                // 某个服务停止失败不影响其他服务/退出
+            }
+        }
+
+        progressWindow.CloseForExit();
+    }
+
+    /// <summary>检测当前正在运行的各类服务（后台线程执行）</summary>
+    private static List<ExitServiceStep> DetectRunningServices()
+    {
+        var steps = new List<ExitServiceStep>();
+
+        // MySQL / PostgreSQL / Redis：扫描已安装实例，任一实例在运行即需要停止
+        try
+        {
+            if (MySqlService.Instance.ScanInstalled().Any(i => i.IsRunning))
+                steps.Add(new ExitServiceStep("Exit.Service.MySql",
+                    () => MySqlService.Instance.StopAllRunningServicesAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        try
+        {
+            if (PostgreSqlService.Instance.ScanInstalled().Any(i => i.IsRunning))
+                steps.Add(new ExitServiceStep("Exit.Service.PostgreSql",
+                    () => PostgreSqlService.Instance.StopAllRunningServicesAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        try
+        {
+            if (RedisService.Instance.ScanInstalled().Any(i => i.IsRunning))
+                steps.Add(new ExitServiceStep("Exit.Service.Redis",
+                    () => RedisService.Instance.StopAllRunningServicesAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        try
+        {
+            if (NginxService.Instance.ScanInstalled().Any(i => i.IsRunning))
+                steps.Add(new ExitServiceStep("Exit.Service.Nginx",
+                    () => NginxService.Instance.StopAllRunningServicesAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        try
+        {
+            if (MinioService.Instance.IsRunning)
+                steps.Add(new ExitServiceStep("Exit.Service.Minio",
+                    () => MinioService.Instance.StopAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        // 进程内本地代理 / 端口转发
+        try
+        {
+            if (LocalProxyService.Instance.HasRunningServices)
+                steps.Add(new ExitServiceStep("Exit.Service.LocalProxy",
+                    () => LocalProxyService.Instance.StopAllAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        try
+        {
+            if (PortForwardService.Instance.HasRunningServices)
+                steps.Add(new ExitServiceStep("Exit.Service.PortForward",
+                    () => PortForwardService.Instance.StopAllAsync()));
+        }
+        catch { /* 忽略检测失败 */ }
+
+        return steps;
+    }
+
+    /// <summary>停止进程内本地代理 / 端口转发（静默，不显示提示窗口）</summary>
+    private static async Task StopInProcessNetworkServicesAsync()
+    {
+        try { await LocalProxyService.Instance.StopAllAsync(); } catch { /* 忽略 */ }
+        try { await PortForwardService.Instance.StopAllAsync(); } catch { /* 忽略 */ }
     }
 
     /// <summary>重启自身（用于数据目录修改后生效）</summary>
