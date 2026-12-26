@@ -13,7 +13,7 @@ DaenEnv is a desktop environment management tool for Windows developers. It prov
 - 🗄️ **Database management**: Install, start/stop, configure, and manage databases and users for MySQL, PostgreSQL and Redis.
 - 🌐 **File servers**: In-process FTP and WebDAV servers with no extra software required; also manages MinIO object storage (S3-compatible) download, installation, start/stop and configuration.
 - 🚀 **Web server & sites**: Nginx version management, main config editing, reload, and visual management of reverse proxies and static websites.
-- 🧰 **Utilities**: HOST file editor & backups, Git identities, local network proxy, port forwarding, port scan, port check, and `node_modules` cleanup.
+- 🧰 **Utilities**: HOST file editor & backups, Git identities, local network proxy, port forwarding, port scan, port check, `node_modules` cleanup, and JetBrains software activation.
 - 🎨 **Modern UI**: WinUI 3 with Acrylic/Mica backdrops, system/light/dark themes, and instant Chinese/English switching.
 - 📦 **Ready to run**: Self-contained single-file release, portable; tray support, built-in app updates and a download manager.
 - 🟢 **Portable & green**: All settings and data are stored in the `data` folder next to the executable by default; no installation, startup entries, scheduled tasks or Windows services are created, and deleting the folder removes everything.
@@ -201,6 +201,13 @@ Supports **Reverse Proxy** and **Static Website** sites, automatically generatin
 - Uses .NET built-in file APIs recursively, with no dependency on Node/npm or rimraf; handles read-only files, `\\?\` long paths, directory junctions/symlinks, and retries locked files with a clear failure report.
 
 ![node_modules cleanup](预览/25.png)
+
+### JetBrains Software Activation
+
+- Runs the JetBrains activation script (`irm ckey.run | iex`) in the background with one click, without opening a PowerShell window.
+- Streams the script log to the page in real time and confirms interactive prompts automatically with Enter (using default options).
+- Removes the script's behavior of automatically opening the `https://ckey.run` webpage after completion.
+- Supports stopping the script and copying the command or log; when not running as administrator, the app prompts to restart elevated and starts activation automatically afterwards.
 
 ---
 
