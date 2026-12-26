@@ -766,6 +766,11 @@ public partial class App : Application
                     }
                     break;
                 }
+                case "jetbrains-activate":
+                {
+                    RunOnUi(() => _mainWindow?.StartJetBrainsActivation());
+                    break;
+                }
                 case "restore-hosts":
                 {
                     if (state.PendingArgs.Count < 1) return;

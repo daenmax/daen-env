@@ -66,6 +66,7 @@ public sealed class MainWindow : Window
     private PortCheckPage? _portCheckPage;
     private NodeModulesPage? _nodeModulesPage;
     private UrlProtocolPage? _urlProtocolPage;
+    private JetBrainsActivationPage? _jetBrainsPage;
     private DispatcherQueueTimer? _pulseTimer;
     private bool _pulseOn;
     private bool _closeDialogShowing;
@@ -141,6 +142,8 @@ public sealed class MainWindow : Window
                 _nodeModulesPage?.RefreshNow();
             else if (CurrentPageTag == "urlprotocol")
                 _urlProtocolPage?.RefreshNow();
+            else if (CurrentPageTag == "jetbrains")
+                _jetBrainsPage?.RefreshNow();
         };
         _rootGrid.SizeChanged += (_, args) =>
         {
@@ -342,7 +345,8 @@ public sealed class MainWindow : Window
                 new("Page.PortScan", "portscan", null),
                 new("Page.PortCheck", "portcheck", null),
                 new("Page.NodeModules", "nodemodules", null),
-                new("Page.UrlProtocol", "urlprotocol", null)
+                new("Page.UrlProtocol", "urlprotocol", null),
+                new("Page.JetBrains", "jetbrains", null)
             })
         };
     }
@@ -634,6 +638,10 @@ public sealed class MainWindow : Window
                 _urlProtocolPage ??= new UrlProtocolPage();
                 _urlProtocolPage.RefreshNow();
                 return _urlProtocolPage;
+            case "jetbrains":
+                _jetBrainsPage ??= new JetBrainsActivationPage();
+                _jetBrainsPage.RefreshNow();
+                return _jetBrainsPage;
             default:
                 return BuildPlaceholderPage(pageTag);
         }
@@ -737,6 +745,12 @@ public sealed class MainWindow : Window
         _hostsPage?.RefreshNow();
     }
 
+    /// <summary>提权完成后的待办：自动开始 JetBrains 激活</summary>
+    public void StartJetBrainsActivation()
+    {
+        _jetBrainsPage?.StartActivation();
+    }
+
     private async Task LoadTitleIconAsync()
     {
         var bitmap = await IconHelper.LoadEmbeddedBitmapAsync(IconHelper.LogoPngResource);
@@ -814,6 +828,7 @@ public sealed class MainWindow : Window
         _portCheckPage?.RefreshLocalization();
         _nodeModulesPage?.RefreshLocalization();
         _urlProtocolPage?.RefreshLocalization();
+        _jetBrainsPage?.RefreshLocalization();
 
         if (!_categoryByLeafTag.ContainsKey(CurrentPageTag) &&
             !CurrentPageTag.StartsWith("java:", StringComparison.Ordinal))

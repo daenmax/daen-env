@@ -576,3 +576,16 @@
 - **文案**：zh-CN / en-US 新增 `Exit.Progress.Title`、`Exit.StoppingService`、`Exit.StoppingServiceFallback`、`Exit.Service.*`（MySQL / PostgreSQL / Redis / Nginx / MinIO / LocalProxy / PortForward）共 10 键，两边一致。
 - **版本与日志**：`DaenEnv.csproj` Version 1.0.4 / ApplicationVersion 1.0.4.0、`AppInfoService.Version = "1.0.4"`、`app.manifest` 1.0.4.0；新增 `updateLog/1.0.4_zh_cn.md`、`updateLog/1.0.4_en_us.md`。
 - Debug 构建 0 警告 0 错误。
+
+## 最新变更（第二十七轮：常用功能新增 JetBrains 软件激活）
+- **菜单**：常用功能右侧菜单新增 `JetBrains 激活`（`Page.JetBrains`，页面 tag `jetbrains`，图标 ``）；`MainWindow` 接入页面创建、窗口激活刷新、语言切换刷新。
+- **页面** `Views/JetBrainsActivationPage.cs`：后台（无窗口）执行激活脚本并实时显示日志。
+  - 脚本流程：写临时包装脚本 `data/temp/jetbrains_activate.ps1` → 包装脚本用 `Invoke-WebRequest` 拉取 `https://ckey.run`（PS 5.1 UA 自动得到 Windows 版脚本）→ 用正则移除 `Start-Process "http(s)://..."` 行（去掉激活完成后自动打开 ckey.run 网页）→ `Invoke-Expression` 执行。
+  - 启动进程：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File <包装脚本>`，`UseShellExecute=false`、`CreateNoWindow=true`、重定向 stdin/stdout/stderr、UTF-8；`BeginOutputReadLine`/`BeginErrorReadLine` 实时追加日志到页面日志区并自动滚到底部。
+  - 自动应答脚本 `Read-Host`：启动后向 stdin 写入 16 个换行并关闭 stdin（脚本默认选项：关闭软件确认、默认许可证名 `ckey.run`、默认到期日 `2099-12-31`、结尾提示）。
+  - 非管理员：走统一提权 `AdminService.RequireAdminAsync(XamlRoot, PendingActionTag)`（`PendingActionTag = "jetbrains-activate"`），重启后 `App.xaml.cs` 恢复待办调 `MainWindow.StartJetBrainsActivation()` → 页面 `StartActivation()` 自动开始；管理员：确认弹窗后开始。
+  - 页面提供“开始激活 / 停止（终止进程树）/ 复制命令 / 复制日志”，状态文字显示运行中/完成/失败（退出码）/已停止，日志区无内容时显示空提示。
+- **文案**：zh-CN / en-US 同步更新 `JetBrains.*` 键（共 22 键），两边一致。
+- Debug 构建 0 警告 0 错误。
+- **踩坑/验证**：`ckey.run` 按 User-Agent 分发脚本，PowerShell 5.1 `Invoke-WebRequest` 默认 UA 会跳转到 `/win` 返回 Windows 版脚本（含 `WindowsPrincipal` 提权检测）；无窗口子进程下 `Clear-Host`、`[Console]::ForegroundColor`、`[Console]::Write("`r"...")` 均可用；正则补丁验证命中 1 次 `Start-Process "https://ckey.run"` 并成功替换。
+- **版本与日志**：版本号更新为 1.0.5（`DaenEnv.csproj` / `AppInfoService.Version` / `app.manifest`），新增 `updateLog/1.0.5_zh_cn.md`、`updateLog/1.0.5_en_us.md`。
