@@ -151,49 +151,76 @@ public sealed class MySqlDatabasesWindow : ToolWindowBase
     {
         if (!_running) return;
 
-        var detailsResult = await _service.GetDatabaseDetailsAsync(_installed.InstallPath);
-        if (!detailsResult.Ok)
+        // 加载期间显示遮罩（查询很快结束时遮罩不会出现）
+        ShowLoading();
+        try
         {
-            MySqlWindowHelpers.SetStatus(_status,
-                string.Format(LocalizationService.Tr("MySql.OperationFailed"), detailsResult.Error), false);
-            return;
-        }
+            // 三个查询并发执行（各启动一个 mysql.exe），不必一个等一个
+            var detailsTask = _service.GetDatabaseDetailsAsync(_installed.InstallPath);
+            var usersTask = _service.GetUsersAsync(_installed.InstallPath);
+            var grantsTask = _service.GetAllUserGrantsAsync(_installed.InstallPath);
+            await Task.WhenAll(detailsTask, usersTask, grantsTask);
 
-        var usersResult = await _service.GetUsersAsync(_installed.InstallPath);
-        var userGrants = new List<(MySqlUserInfo User, MySqlUserGrants Grants)>();
-        if (usersResult.Ok)
-        {
-            foreach (var user in usersResult.Users.Where(u => !MySqlService.IsHiddenDefaultUser(u)))
+            var detailsResult = await detailsTask;
+            if (!detailsResult.Ok)
             {
-                var grantsResult = await _service.GetUserGrantsAsync(
-                    _installed.InstallPath, user.User, user.Host);
-                userGrants.Add((user, grantsResult.Ok ? grantsResult.Grants : new MySqlUserGrants()));
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), detailsResult.Error), false);
+                return;
             }
-        }
 
-        var rows = new List<DatabaseRowData>();
-        // 默认 4 个系统数据库不展示
-        foreach (var info in detailsResult.Databases.Where(db => !MySqlService.IsProtectedDatabase(db.Name)))
-        {
-            var assigned = userGrants
-                .Where(ug => ug.Grants.HasGlobal ||
-                             ug.Grants.Databases.Contains(info.Name))
-                .Select(ug => ug.User.DisplayName)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            var usersText = assigned.Count == 0
-                ? LocalizationService.Tr("MySql.Databases.NoUsers")
-                : string.Join("、", assigned);
-
-            rows.Add(new DatabaseRowData
+            var usersResult = await usersTask;
+            var grantsResult = await grantsTask;
+            // 授权读取失败时不中断列表，只提示；“已分配用户”列会按无授权显示
+            if (!grantsResult.Ok)
             {
-                Info = info,
-                AssignedUsersText = usersText
-            });
-        }
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), grantsResult.Error), false);
+            }
+            var grantsMap = grantsResult.Grants;
 
-        RenderRows(rows);
+            // 所有用户的授权已经一次性读出（grantsMap），这里直接按 user@host 取，不再逐个查询
+            var userGrants = new List<(MySqlUserInfo User, MySqlUserGrants Grants)>();
+            if (usersResult.Ok)
+            {
+                foreach (var user in usersResult.Users.Where(u => !MySqlService.IsHiddenDefaultUser(u)))
+                {
+                    var grants = grantsMap.TryGetValue(
+                        MySqlService.UserMetaKey(user.User, user.Host), out var found)
+                        ? found
+                        : new MySqlUserGrants();
+                    userGrants.Add((user, grants));
+                }
+            }
+
+            var rows = new List<DatabaseRowData>();
+            // 默认 4 个系统数据库不展示
+            foreach (var info in detailsResult.Databases.Where(db => !MySqlService.IsProtectedDatabase(db.Name)))
+            {
+                var assigned = userGrants
+                    .Where(ug => ug.Grants.HasGlobal ||
+                                 ug.Grants.Databases.Contains(info.Name))
+                    .Select(ug => ug.User.DisplayName)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var usersText = assigned.Count == 0
+                    ? LocalizationService.Tr("MySql.Databases.NoUsers")
+                    : string.Join("、", assigned);
+
+                rows.Add(new DatabaseRowData
+                {
+                    Info = info,
+                    AssignedUsersText = usersText
+                });
+            }
+
+            RenderRows(rows);
+        }
+        finally
+        {
+            HideLoading();
+        }
     }
 
     private void RenderRows(List<DatabaseRowData> rows)
@@ -403,17 +430,59 @@ public sealed class MySqlDatabasesWindow : ToolWindowBase
     {
         if (!_running || _busy || _dialogOpen) return;
 
-        var usersResult = await _service.GetUsersAsync(_installed.InstallPath);
-        if (!usersResult.Ok)
+        // 弹窗打开前要先读取数据，期间显示遮罩，避免点了菜单没有反应
+        List<MySqlUserInfo> visibleUsers;
+        List<(MySqlUserInfo User, MySqlUserGrants Grants, CheckBox Check)> userStates;
+        var checkPanel = new StackPanel { Spacing = 2 };
+        ShowLoading();
+        try
         {
-            MySqlWindowHelpers.SetStatus(_status,
-                string.Format(LocalizationService.Tr("MySql.OperationFailed"), usersResult.Error), false);
-            return;
+            var usersTask = _service.GetUsersAsync(_installed.InstallPath);
+            var grantsTask = _service.GetAllUserGrantsAsync(_installed.InstallPath);
+            await Task.WhenAll(usersTask, grantsTask);
+
+            var usersResult = await usersTask;
+            if (!usersResult.Ok)
+            {
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), usersResult.Error), false);
+                return;
+            }
+
+            visibleUsers = usersResult.Users
+                .Where(u => !MySqlService.IsHiddenDefaultUser(u))
+                .ToList();
+
+            // 授权来自一次性读取的 grantsMap，不再为每个用户各查一次
+            var grantsMap = (await grantsTask).Grants;
+            userStates = new List<(MySqlUserInfo User, MySqlUserGrants Grants, CheckBox Check)>();
+            foreach (var user in visibleUsers)
+            {
+                var grants = grantsMap.TryGetValue(
+                    MySqlService.UserMetaKey(user.User, user.Host), out var found)
+                    ? found
+                    : new MySqlUserGrants();
+                var isGlobal = grants.HasGlobal;
+                var alreadyAssigned = isGlobal || grants.Databases.Contains(dbName);
+
+                var content = isGlobal
+                    ? $"{user.DisplayName} {LocalizationService.Tr("MySql.Databases.UserGlobalNote")}"
+                    : user.DisplayName;
+                var check = new CheckBox
+                {
+                    Content = content,
+                    IsChecked = alreadyAssigned,
+                    IsEnabled = !isGlobal
+                };
+                userStates.Add((user, grants, check));
+                checkPanel.Children.Add(check);
+            }
+        }
+        finally
+        {
+            HideLoading();
         }
 
-        var visibleUsers = usersResult.Users
-            .Where(u => !MySqlService.IsHiddenDefaultUser(u))
-            .ToList();
         if (visibleUsers.Count == 0)
         {
             var emptyDialog = new ContentDialog
@@ -431,29 +500,6 @@ public sealed class MySqlDatabasesWindow : ToolWindowBase
             try { await RunDialogAsync(emptyDialog); }
             finally { _dialogOpen = false; }
             return;
-        }
-
-        var userStates = new List<(MySqlUserInfo User, MySqlUserGrants Grants, CheckBox Check)>();
-        var checkPanel = new StackPanel { Spacing = 2 };
-        foreach (var user in visibleUsers)
-        {
-            var grantsResult = await _service.GetUserGrantsAsync(
-                _installed.InstallPath, user.User, user.Host);
-            var grants = grantsResult.Ok ? grantsResult.Grants : new MySqlUserGrants();
-            var isGlobal = grants.HasGlobal;
-            var alreadyAssigned = isGlobal || grants.Databases.Contains(dbName);
-
-            var content = isGlobal
-                ? $"{user.DisplayName} {LocalizationService.Tr("MySql.Databases.UserGlobalNote")}"
-                : user.DisplayName;
-            var check = new CheckBox
-            {
-                Content = content,
-                IsChecked = alreadyAssigned,
-                IsEnabled = !isGlobal
-            };
-            userStates.Add((user, grants, check));
-            checkPanel.Children.Add(check);
         }
 
         var error = CreateDialogError();

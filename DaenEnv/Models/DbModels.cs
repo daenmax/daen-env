@@ -299,6 +299,12 @@ public static class MySqlDefaults
     public const string DefaultWaitTimeout = "120";
     public const string DefaultMaxAllowedPacket = "16M";
     public const string DefaultInitConnect = "SET NAMES utf8mb4";
+    /// <summary>IPv4 回环地址（本软件连接本机实例的默认主机）</summary>
+    public const string LoopbackIPv4 = "127.0.0.1";
+    /// <summary>IPv6 回环地址</summary>
+    public const string LoopbackIPv6 = "::1";
+    /// <summary>my.ini 中多个 bind-address 之间的分隔符（MySQL 8.0.13+ 支持）</summary>
+    public const string BindAddressSeparator = ",";
     public const string IniFileName = "my.ini";
     public const string DataDirName = "data";
     public const string ErrorLogFileName = "mysql_error.log";

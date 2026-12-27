@@ -290,59 +290,84 @@ public sealed class MySqlUsersWindow : ToolWindowBase
     {
         if (!_running) return;
 
-        var result = await _service.GetUsersAsync(_installed.InstallPath);
-        if (!result.Ok)
+        // 加载期间显示遮罩（查询很快结束时遮罩不会出现）
+        ShowLoading();
+        try
         {
-            MySqlWindowHelpers.SetStatus(_status,
-                string.Format(LocalizationService.Tr("MySql.OperationFailed"), result.Error), false);
-            return;
-        }
+            // 用户列表与“所有用户的授权”并发读取（各启动一个 mysql.exe）
+            var usersTask = _service.GetUsersAsync(_installed.InstallPath);
+            var grantsTask = _service.GetAllUserGrantsAsync(_installed.InstallPath);
+            await Task.WhenAll(usersTask, grantsTask);
 
-        var allUsers = result.Users;
-        _loading = true;
-        _rootRemoteCheck.IsChecked = allUsers.Any(u =>
-            u.User.Equals("root", StringComparison.OrdinalIgnoreCase) && u.Host == "%");
-        _loading = false;
-
-        var visibleUsers = allUsers
-            .Where(u => !MySqlService.IsHiddenDefaultUser(u))
-            .ToList();
-
-        var rows = new List<UserRowData>();
-        foreach (var user in visibleUsers)
-        {
-            var grantsResult = await _service.GetUserGrantsAsync(
-                _installed.InstallPath, user.User, user.Host);
-            var grants = grantsResult.Ok ? grantsResult.Grants : new MySqlUserGrants();
-            var password = _service.GetStoredUserPassword(
-                _installed.InstallPath, user.User, user.Host) ?? PasswordMask;
-
-            string dbText;
-            if (grants.HasGlobal)
+            var result = await usersTask;
+            if (!result.Ok)
             {
-                dbText = LocalizationService.Tr("MySql.Users.AllDatabases");
-            }
-            else
-            {
-                var dbs = grants.Databases
-                    .Where(db => !MySqlService.IsProtectedDatabase(db))
-                    .OrderBy(db => db, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                dbText = dbs.Count == 0
-                    ? LocalizationService.Tr("MySql.Users.NoDatabaseAccess")
-                    : string.Join("、", dbs);
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), result.Error), false);
+                return;
             }
 
-            rows.Add(new UserRowData
-            {
-                Info = user,
-                PasswordText = password,
-                DatabasePrivilegesText = dbText,
-                Grants = grants
-            });
-        }
+            var allUsers = result.Users;
+            _loading = true;
+            _rootRemoteCheck.IsChecked = allUsers.Any(u =>
+                u.User.Equals("root", StringComparison.OrdinalIgnoreCase) && u.Host == "%");
+            _loading = false;
 
-        RenderRows(rows);
+            // 授权读取失败时仍然展示列表，但在状态行提示（数据库权限列会按无授权显示）
+            var grantsResult = await grantsTask;
+            if (!grantsResult.Ok)
+            {
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), grantsResult.Error), false);
+            }
+            var grantsMap = grantsResult.Grants;
+
+            var visibleUsers = allUsers
+                .Where(u => !MySqlService.IsHiddenDefaultUser(u))
+                .ToList();
+
+            var rows = new List<UserRowData>();
+            foreach (var user in visibleUsers)
+            {
+                // 授权来自一次性读取的 grantsMap，不再为每个用户各查一次 SHOW GRANTS
+                var grants = grantsMap.TryGetValue(
+                    MySqlService.UserMetaKey(user.User, user.Host), out var found)
+                    ? found
+                    : new MySqlUserGrants();
+                var password = _service.GetStoredUserPassword(
+                    _installed.InstallPath, user.User, user.Host) ?? PasswordMask;
+
+                string dbText;
+                if (grants.HasGlobal)
+                {
+                    dbText = LocalizationService.Tr("MySql.Users.AllDatabases");
+                }
+                else
+                {
+                    var dbs = grants.Databases
+                        .Where(db => !MySqlService.IsProtectedDatabase(db))
+                        .OrderBy(db => db, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    dbText = dbs.Count == 0
+                        ? LocalizationService.Tr("MySql.Users.NoDatabaseAccess")
+                        : string.Join("、", dbs);
+                }
+
+                rows.Add(new UserRowData
+                {
+                    Info = user,
+                    PasswordText = password,
+                    DatabasePrivilegesText = dbText,
+                    Grants = grants
+                });
+            }
+
+            RenderRows(rows);
+        }
+        finally
+        {
+            HideLoading();
+        }
     }
 
     private void RenderRows(List<UserRowData> rows)
@@ -550,7 +575,17 @@ public sealed class MySqlUsersWindow : ToolWindowBase
     {
         if (!_running || _busy || _dialogOpen) return;
 
-        var databases = await LoadAssignableDatabasesAsync();
+        // 弹窗打开前要先读取数据库列表，期间显示遮罩，避免点了按钮没有反应
+        List<string> databases;
+        ShowLoading();
+        try
+        {
+            databases = await LoadAssignableDatabasesAsync();
+        }
+        finally
+        {
+            HideLoading();
+        }
         var dbChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
 
         var userBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.UsernamePlaceholder") };
@@ -762,14 +797,30 @@ public sealed class MySqlUsersWindow : ToolWindowBase
     {
         if (!_running || _busy || _dialogOpen) return;
 
-        var grantsResult = await _service.GetUserGrantsAsync(_installed.InstallPath, user.User, user.Host);
-        if (!grantsResult.Ok)
+        // 弹窗打开前要先读取当前授权和数据库列表（两者并发），期间显示遮罩
+        MySqlUserGrants grants;
+        List<string> databases;
+        ShowLoading();
+        try
         {
-            MySqlWindowHelpers.SetStatus(_status,
-                string.Format(LocalizationService.Tr("MySql.OperationFailed"), grantsResult.Error), false);
-            return;
+            var grantsTask = _service.GetUserGrantsAsync(_installed.InstallPath, user.User, user.Host);
+            var databasesTask = LoadAssignableDatabasesAsync();
+            await Task.WhenAll(grantsTask, databasesTask);
+
+            var grantsResult = await grantsTask;
+            if (!grantsResult.Ok)
+            {
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), grantsResult.Error), false);
+                return;
+            }
+            grants = grantsResult.Grants;
+            databases = await databasesTask;
         }
-        var grants = grantsResult.Grants;
+        finally
+        {
+            HideLoading();
+        }
 
         if (grants.HasGlobal)
         {
@@ -790,7 +841,6 @@ public sealed class MySqlUsersWindow : ToolWindowBase
             return;
         }
 
-        var databases = await LoadAssignableDatabasesAsync();
         var dbChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         var checkPanel = new StackPanel { Spacing = 2 };
         if (databases.Count == 0)

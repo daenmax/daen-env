@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -47,6 +48,28 @@ public sealed class MySqlService
     private const int PasswordRetryCount = 3;
     private const int PasswordRetryDelayMs = 3000;
     private const int ProcessStopTimeoutMs = 6000;
+
+    /// <summary>mysql 客户端（执行 SQL / 查询）的连接超时（秒）</summary>
+    private const int ClientConnectTimeoutSeconds = 10;
+
+    /// <summary>mysqladmin（关闭服务）的连接超时（秒）</summary>
+    private const int AdminConnectTimeoutSeconds = 5;
+
+    /// <summary>mysql 客户端“连不上服务器”的错误标记（ERROR 2003: Can't connect to MySQL server）</summary>
+    private const string ConnectErrorMarker = "ERROR 2003";
+
+    /// <summary>批量读取用户授权时每一行的类型标记：按库授权</summary>
+    private const string GrantRowDatabase = "DB";
+
+    /// <summary>批量读取用户授权时每一行的类型标记：全局权限</summary>
+    private const string GrantRowGlobal = "GLOBAL";
+
+    /// <summary>批量读取用户授权时每一行的类型标记：没有任何全局权限的账号（占位，保证每个账号都有条目）</summary>
+    private const string GrantRowAccount = "ACCOUNT";
+
+    /// <summary>information_schema 中 GRANTEE 列的格式：'用户名'@'主机'（名字里的单引号写成两个单引号）</summary>
+    private static readonly Regex GranteeRegex = new(
+        @"^\s*'(?<user>(?:[^']|'')*)'@'(?<host>(?:[^']|'')*)'\s*$", RegexOptions.Compiled);
 
     public static MySqlService Instance { get; } = new();
 
@@ -192,7 +215,11 @@ public sealed class MySqlService
         return result;
     }
 
-    private static string UserMetaKey(string user, string host) =>
+    /// <summary>
+    /// 元数据 / 授权映射中标识一个账号的键：user@host（全部小写）。
+    /// 服务层与界面层都必须用这个方法算键，保证两边能对上。
+    /// </summary>
+    public static string UserMetaKey(string user, string host) =>
         $"{user}@{host}".ToLowerInvariant();
 
     /// <summary>读取本软件保存的用户明文密码（外部用户或未记录返回 null）</summary>
@@ -621,7 +648,8 @@ public sealed class MySqlService
         sb.AppendLine();
         sb.AppendLine("[mysqld]");
         sb.AppendLine($"port={port}");
-        sb.AppendLine("bind-address=127.0.0.1");
+        // 监听地址：8.0.13+ 支持写多个地址，默认同时监听 IPv4 / IPv6 回环（原因见 GetDefaultBindAddress）
+        sb.AppendLine($"bind-address={GetDefaultBindAddress(version)}");
         // basedir / datadir 必须加引号：路径里可能包含 #、; 或空格，MySQL 配置会把这些字符当注释/分隔
         sb.AppendLine($"basedir=\"{forward}/\"");
         sb.AppendLine($"datadir=\"{dataForward}/\"");
@@ -675,6 +703,83 @@ public sealed class MySqlService
         var minor = parts.Length > 1 && int.TryParse(parts[1], out var n) ? n : 0;
         var patch = parts.Length > 2 && int.TryParse(parts[2], out var p) ? p : 0;
         return major > 8 || (major == 8 && (minor > 0 || patch >= 13));
+    }
+
+    /// <summary>
+    /// 新装实例的默认监听地址：
+    /// - 8.0.13+：127.0.0.1 和 ::1 两个回环地址都监听；
+    /// - 旧版本（如 5.7）只支持一个地址，只能监听 127.0.0.1。
+    ///
+    /// 为什么要同时监听 ::1：Windows 上客户端（mysql.exe、Navicat 等）用 localhost 连接时，
+    /// 会优先尝试 IPv6 的 ::1；服务端若只监听 IPv4，客户端要等 ::1 连接失败后才回退到 127.0.0.1。
+    /// 这个失败在部分机器上（安全软件拦截回环连接）要 2 秒左右才返回，每次连接都会白白慢 2 秒。
+    /// </summary>
+    public static string GetDefaultBindAddress(string? version)
+    {
+        return SupportsMultipleBindAddresses(version) && IsIpv6LoopbackBindable()
+            ? MySqlDefaults.LoopbackIPv4 + MySqlDefaults.BindAddressSeparator + MySqlDefaults.LoopbackIPv6
+            : MySqlDefaults.LoopbackIPv4;
+    }
+
+    /// <summary>
+    /// 本机的 IPv6 回环地址 ::1 是否可用（尝试绑定一个临时 socket）。
+    /// 极少数机器通过注册表整体禁用了 IPv6（连 ::1 都没有），这时 my.ini 若写了 ::1 会导致 mysqld 绑定失败起不来。
+    /// </summary>
+    private static bool IsIpv6LoopbackBindable()
+    {
+        try
+        {
+            using var probe = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+            probe.Bind(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 根据 my.ini 的 bind-address 推断本软件连接该实例时应使用的主机地址（配合 --host 参数使用）。
+    /// 不指定 host 时 mysql 客户端连接 localhost，会先走 ::1 再回退（原因见 GetDefaultBindAddress）；
+    /// 这里直接选中服务端真正在监听的地址，让每条 SQL 的连接都能瞬间完成。
+    /// </summary>
+    public static string ResolveClientHost(string installPath)
+    {
+        var bind = IniDocument.GetValue(TryReadConfig(installPath), "mysqld", "bind-address", "");
+        var tokens = bind.Split(new[] { ',', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+
+        // 没写 bind-address：MySQL 默认监听 *（所有地址），走 IPv4 回环即可
+        if (tokens.Length == 0) return MySqlDefaults.LoopbackIPv4;
+
+        // 含 IPv4 回环 / 全部地址（*、0.0.0.0）/ 双栈 :: / 主机名 localhost：都优先走 IPv4 回环
+        // （:: 在 Windows 上是 IPv4+IPv6 双栈监听，127.0.0.1 也能连上）
+        var preferIPv4 = tokens.Any(t =>
+            t is "*" or "0.0.0.0" or "::" ||
+            t.Equals(MySqlDefaults.LoopbackIPv4, StringComparison.OrdinalIgnoreCase) ||
+            t.Equals("localhost", StringComparison.OrdinalIgnoreCase));
+        if (preferIPv4) return MySqlDefaults.LoopbackIPv4;
+
+        // 只监听 IPv6 回环
+        if (tokens.Any(t => t.Equals(MySqlDefaults.LoopbackIPv6, StringComparison.OrdinalIgnoreCase)))
+            return MySqlDefaults.LoopbackIPv6;
+
+        // 只监听某个具体的网卡地址（如局域网 IP）：直接连该地址
+        return tokens[0];
+    }
+
+    /// <summary>
+    /// ResolveClientHost 选的地址连不上时可以换用的另一个回环地址。
+    /// 用于兜底 bind-address 写成主机名（如 localhost）时服务端实际只监听 IPv6 的情况；
+    /// 具体的网卡地址没有备选，返回 null。
+    /// </summary>
+    private static string? GetAlternateClientHost(string primaryHost)
+    {
+        if (primaryHost.Equals(MySqlDefaults.LoopbackIPv6, StringComparison.OrdinalIgnoreCase))
+            return MySqlDefaults.LoopbackIPv4;
+        if (primaryHost.Equals(MySqlDefaults.LoopbackIPv4, StringComparison.OrdinalIgnoreCase))
+            return MySqlDefaults.LoopbackIPv6;
+        return null;
     }
 
     /// <summary>
@@ -1241,44 +1346,60 @@ public sealed class MySqlService
         throw lastError ?? new InvalidOperationException("Set root password failed.");
     }
 
+    /// <summary>
+    /// 启动 mysql.exe / mysqladmin.exe 连接指定实例（执行 SQL、关闭服务等命令行操作的统一入口）。
+    /// - 显式传 --host 和 --protocol=TCP，不再让客户端自己连 localhost（原因见 ResolveClientHost）；
+    /// - 首选地址连不上（ERROR 2003）时自动换另一个回环地址重试一次。
+    /// </summary>
+    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunMySqlClientAsync(
+        string exeName, string installPath, string password, int connectTimeoutSeconds,
+        IEnumerable<string> extraArgs, int timeoutMs)
+    {
+        var exe = Path.Combine(installPath, MySqlDefaults.BinDirName, exeName);
+        var binDir = Path.Combine(installPath, MySqlDefaults.BinDirName);
+        var ini = Path.Combine(installPath, MySqlDefaults.IniFileName);
+        var primaryHost = ResolveClientHost(installPath);
+
+        List<string> BuildArgs(string host)
+        {
+            var args = new List<string>
+            {
+                $"--defaults-file={ini}",          // 只读这个实例自己的 my.ini（[client] 里的 port 等仍会生效）
+                "--protocol=TCP",
+                $"--host={host}",
+                "--user=root",
+                $"--connect-timeout={connectTimeoutSeconds}"
+            };
+            if (!string.IsNullOrEmpty(password))
+                args.Add($"--password={password}");
+            args.AddRange(extraArgs);
+            return args;
+        }
+
+        var result = await RunProcessAsync(exe, BuildArgs(primaryHost), binDir, timeoutMs);
+        var alternateHost = GetAlternateClientHost(primaryHost);
+        if (alternateHost == null || result.ExitCode == 0 ||
+            !result.StdErr.Contains(ConnectErrorMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            return result;
+        }
+
+        // 首选地址连不上：换另一个回环地址再试一次
+        return await RunProcessAsync(exe, BuildArgs(alternateHost), binDir, timeoutMs);
+    }
+
     private static async Task<(int ExitCode, string StdOut, string StdErr)> RunMySqlCommandAsync(
         string installPath, string password, string sql, int timeoutMs)
     {
-        var mysql = Path.Combine(installPath, MySqlDefaults.BinDirName, MySqlDefaults.MySqlExeName);
-        var ini = Path.Combine(installPath, MySqlDefaults.IniFileName);
-        var binDir = Path.Combine(installPath, MySqlDefaults.BinDirName);
-
-        var args = new List<string>
-        {
-            $"--defaults-file={ini}",
-            "--user=root",
-            "--connect-timeout=10"
-        };
-        if (!string.IsNullOrEmpty(password))
-            args.Add($"--password={password}");
-        args.Add($"--execute={sql}");
-
-        return await RunProcessAsync(mysql, args, binDir, timeoutMs);
+        return await RunMySqlClientAsync(MySqlDefaults.MySqlExeName, installPath, password,
+            ClientConnectTimeoutSeconds, new[] { $"--execute={sql}" }, timeoutMs);
     }
 
     private static async Task<(int ExitCode, string StdOut, string StdErr)> RunMySqlAdminAsync(
         string installPath, string password, IEnumerable<string> extraArgs, int timeoutMs)
     {
-        var admin = Path.Combine(installPath, MySqlDefaults.BinDirName, MySqlDefaults.MySqlAdminExeName);
-        var ini = Path.Combine(installPath, MySqlDefaults.IniFileName);
-        var binDir = Path.Combine(installPath, MySqlDefaults.BinDirName);
-
-        var args = new List<string>
-        {
-            $"--defaults-file={ini}",
-            "--user=root",
-            "--connect-timeout=5"
-        };
-        if (!string.IsNullOrEmpty(password))
-            args.Add($"--password={password}");
-        args.AddRange(extraArgs);
-
-        return await RunProcessAsync(admin, args, binDir, timeoutMs);
+        return await RunMySqlClientAsync(MySqlDefaults.MySqlAdminExeName, installPath, password,
+            AdminConnectTimeoutSeconds, extraArgs, timeoutMs);
     }
 
     /// <summary>运行外部命令行程序并捕获输出（带超时与进程树清理）</summary>
@@ -1574,6 +1695,68 @@ public sealed class MySqlService
     }
 
     /// <summary>
+    /// 一次性读取所有账号的授权摘要（键为 UserMetaKey(user, host)，与 GetUserGrantsAsync 的判定口径一致）。
+    /// 用于用户管理 / 数据库管理列表：原先要对每个用户各执行一次 SHOW GRANTS，
+    /// 每次都要启动一个 mysql.exe 并连接一遍（N+1 查询），用户越多列表越慢；
+    /// 这里改为一条 SQL 直接从 information_schema 取全部账号的授权，只需启动一次 mysql.exe。
+    /// </summary>
+    public async Task<(bool Ok, Dictionary<string, MySqlUserGrants> Grants, string Error)> GetAllUserGrantsAsync(
+        string installPath)
+    {
+        // USER_PRIVILEGES：全局权限（每个账号至少有一行：有权限列权限名，没有任何全局权限则只有一行 USAGE）
+        // SCHEMA_PRIVILEGES：按库授权（每个库级权限一行）
+        // 第二段用来给“没有任何权限”的账号也占一条记录，保证结果里每个账号都能查到
+        var sql =
+            $"SELECT '{GrantRowGlobal}', GRANTEE, PRIVILEGE_TYPE FROM information_schema.USER_PRIVILEGES " +
+            "WHERE PRIVILEGE_TYPE <> 'USAGE' " +
+            "UNION ALL " +
+            $"SELECT '{GrantRowAccount}', GRANTEE, '' FROM information_schema.USER_PRIVILEGES " +
+            "WHERE PRIVILEGE_TYPE = 'USAGE' " +
+            "UNION ALL " +
+            $"SELECT '{GrantRowDatabase}', GRANTEE, TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES;";
+
+        var result = await QueryLinesAsync(installPath, sql);
+        if (!result.Ok)
+            return (false, new Dictionary<string, MySqlUserGrants>(StringComparer.OrdinalIgnoreCase), result.Error);
+
+        var map = new Dictionary<string, MySqlUserGrants>(StringComparer.OrdinalIgnoreCase);
+        MySqlUserGrants GetOrCreateGrants(string user, string host)
+        {
+            var key = UserMetaKey(user, host);
+            if (!map.TryGetValue(key, out var grants))
+            {
+                grants = new MySqlUserGrants();
+                map[key] = grants;
+            }
+            return grants;
+        }
+
+        foreach (var line in result.Lines)
+        {
+            // 每行格式：类型 \t 'user'@'host' \t 库名或权限名
+            var parts = line.Split('\t');
+            if (parts.Length < 3) continue;
+
+            var match = GranteeRegex.Match(parts[1]);
+            if (!match.Success) continue;
+            var user = match.Groups["user"].Value.Replace("''", "'");
+            var host = match.Groups["host"].Value.Replace("''", "'");
+
+            var grants = GetOrCreateGrants(user, host);
+            if (parts[0] == GrantRowGlobal)
+            {
+                grants.HasGlobal = true;
+            }
+            else if (parts[0] == GrantRowDatabase && !string.IsNullOrWhiteSpace(parts[2]))
+            {
+                grants.Databases.Add(parts[2]);
+            }
+        }
+
+        return (true, map, "");
+    }
+
+    /// <summary>
     /// 按勾选的数据库列表调整用户的数据库访问权限：
     /// 新增勾选 -> GRANT ALL PRIVILEGES ON db.*；取消勾选 -> REVOKE ALL PRIVILEGES, GRANT OPTION ON db.*。
     /// </summary>
@@ -1691,24 +1874,10 @@ public sealed class MySqlService
     private static async Task<(int ExitCode, string StdOut, string StdErr)> RunMySqlQueryAsync(
         string installPath, string password, string sql, int timeoutMs)
     {
-        var mysql = Path.Combine(installPath, MySqlDefaults.BinDirName, MySqlDefaults.MySqlExeName);
-        var ini = Path.Combine(installPath, MySqlDefaults.IniFileName);
-        var binDir = Path.Combine(installPath, MySqlDefaults.BinDirName);
-
-        var args = new List<string>
-        {
-            $"--defaults-file={ini}",
-            "--user=root",
-            "--connect-timeout=10",
-            "--batch",
-            "--skip-column-names",
-            "--raw"
-        };
-        if (!string.IsNullOrEmpty(password))
-            args.Add($"--password={password}");
-        args.Add($"--execute={sql}");
-
-        return await RunProcessAsync(mysql, args, binDir, timeoutMs);
+        // --batch：按行输出、列之间用 Tab 分隔；--skip-column-names：不输出表头；--raw：不做转义，便于直接解析
+        var queryArgs = new[] { "--batch", "--skip-column-names", "--raw", $"--execute={sql}" };
+        return await RunMySqlClientAsync(MySqlDefaults.MySqlExeName, installPath, password,
+            ClientConnectTimeoutSeconds, queryArgs, timeoutMs);
     }
 
     private static string CleanMysqlError(int exitCode, string stdout, string stderr)

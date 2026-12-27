@@ -142,46 +142,62 @@ public sealed class PostgreSqlDatabasesWindow : ToolWindowBase
     private async Task ReloadAsync()
     {
         if (!_running) return;
-        var dbResult = await _service.GetDatabasesAsync(_installed.InstallPath);
-        if (!dbResult.Ok)
-        {
-            MySqlWindowHelpers.SetStatus(_status,
-                string.Format(LocalizationService.Tr("MySql.OperationFailed"), dbResult.Error), false);
-            return;
-        }
-        var usersResult = await _service.GetUsersAsync(_installed.InstallPath);
-        var users = usersResult.Ok ? usersResult.Users : new List<PostgreSqlUserInfo>();
-        var mapResult = await _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
-        var map = mapResult.Ok ? mapResult.Map : new Dictionary<string, HashSet<string>>();
 
-        var rows = new List<DatabaseRowData>();
-        foreach (var db in dbResult.Databases)
+        // 加载期间显示遮罩（查询很快结束时遮罩不会出现）
+        ShowLoading();
+        try
         {
-            var assigned = users
-                .Where(u => u.IsSuperuser ||
-                            (map.TryGetValue(u.User, out var set) &&
-                             set.Contains(db.Name)))
-                .Select(u => u.DisplayName)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            rows.Add(new DatabaseRowData
+            // 三个查询并发执行（各启动一个 psql.exe），不必一个等一个
+            var dbTask = _service.GetDatabasesAsync(_installed.InstallPath);
+            var usersTask = _service.GetUsersAsync(_installed.InstallPath);
+            var mapTask = _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
+            await Task.WhenAll(dbTask, usersTask, mapTask);
+
+            var dbResult = await dbTask;
+            if (!dbResult.Ok)
             {
-                Info = db,
-                AssignedUsersText = assigned.Count == 0
-                    ? LocalizationService.Tr("PostgreSql.Databases.NoUsers")
-                    : string.Join("、", assigned)
-            });
-        }
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), dbResult.Error), false);
+                return;
+            }
+            var usersResult = await usersTask;
+            var users = usersResult.Ok ? usersResult.Users : new List<PostgreSqlUserInfo>();
+            var mapResult = await mapTask;
+            var map = mapResult.Ok ? mapResult.Map : new Dictionary<string, HashSet<string>>();
 
-        _listPanel.Children.Clear();
-        if (rows.Count == 0)
-        {
-            _emptyText.Visibility = Visibility.Visible;
-            return;
+            var rows = new List<DatabaseRowData>();
+            foreach (var db in dbResult.Databases)
+            {
+                var assigned = users
+                    .Where(u => u.IsSuperuser ||
+                                (map.TryGetValue(u.User, out var set) &&
+                                 set.Contains(db.Name)))
+                    .Select(u => u.DisplayName)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                rows.Add(new DatabaseRowData
+                {
+                    Info = db,
+                    AssignedUsersText = assigned.Count == 0
+                        ? LocalizationService.Tr("PostgreSql.Databases.NoUsers")
+                        : string.Join("、", assigned)
+                });
+            }
+
+            _listPanel.Children.Clear();
+            if (rows.Count == 0)
+            {
+                _emptyText.Visibility = Visibility.Visible;
+                return;
+            }
+            _emptyText.Visibility = Visibility.Collapsed;
+            foreach (var row in rows) _listPanel.Children.Add(BuildRow(row));
         }
-        _emptyText.Visibility = Visibility.Collapsed;
-        foreach (var row in rows) _listPanel.Children.Add(BuildRow(row));
+        finally
+        {
+            HideLoading();
+        }
     }
 
     private UIElement BuildRow(DatabaseRowData data)
@@ -347,14 +363,30 @@ public sealed class PostgreSqlDatabasesWindow : ToolWindowBase
     private async Task ShowAssignUsersDialogAsync(string dbName)
     {
         if (!_running || _busy || _dialogOpen) return;
-        var usersResult = await _service.GetUsersAsync(_installed.InstallPath);
+
+        // 弹窗打开前要先读取数据（用户列表 + 访问映射并发读取），期间显示遮罩，避免点了菜单没有反应
+        (bool Ok, List<PostgreSqlUserInfo> Users, string Error) usersResult;
+        (bool Ok, Dictionary<string, HashSet<string>> Map, string Error) mapResult;
+        ShowLoading();
+        try
+        {
+            var usersTask = _service.GetUsersAsync(_installed.InstallPath);
+            var mapTask = _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
+            await Task.WhenAll(usersTask, mapTask);
+            usersResult = await usersTask;
+            mapResult = await mapTask;
+        }
+        finally
+        {
+            HideLoading();
+        }
+
         if (!usersResult.Ok)
         {
             MySqlWindowHelpers.SetStatus(_status,
                 string.Format(LocalizationService.Tr("MySql.OperationFailed"), usersResult.Error), false);
             return;
         }
-        var mapResult = await _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
         if (!mapResult.Ok)
         {
             MySqlWindowHelpers.SetStatus(_status,
@@ -665,41 +697,56 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
     private async Task ReloadAsync()
     {
         if (!_running) return;
-        var usersResult = await _service.GetUsersAsync(_installed.InstallPath);
-        if (!usersResult.Ok)
-        {
-            MySqlWindowHelpers.SetStatus(_status,
-                string.Format(LocalizationService.Tr("MySql.OperationFailed"), usersResult.Error), false);
-            return;
-        }
-        var mapResult = await _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
-        var map = mapResult.Ok ? mapResult.Map : new Dictionary<string, HashSet<string>>();
 
-        var rows = new List<UserRowData>();
-        foreach (var user in usersResult.Users)
+        // 加载期间显示遮罩（查询很快结束时遮罩不会出现）
+        ShowLoading();
+        try
         {
-            string dbText;
-            if (user.IsSuperuser) dbText = LocalizationService.Tr("MySql.Users.AllDatabases");
-            else if (map.TryGetValue(user.User, out var set) && set.Count > 0)
-                dbText = string.Join("、", set.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
-            else dbText = LocalizationService.Tr("MySql.Users.NoDatabaseAccess");
+            // 用户列表与“用户 -> 可访问数据库”映射并发读取（各启动一个 psql.exe）
+            var usersTask = _service.GetUsersAsync(_installed.InstallPath);
+            var mapTask = _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
+            await Task.WhenAll(usersTask, mapTask);
 
-            rows.Add(new UserRowData
+            var usersResult = await usersTask;
+            if (!usersResult.Ok)
             {
-                Info = user,
-                PasswordText = _service.GetStoredUserPassword(_installed.InstallPath, user.User) ?? PasswordMask,
-                DatabaseAccessText = dbText
-            });
-        }
+                MySqlWindowHelpers.SetStatus(_status,
+                    string.Format(LocalizationService.Tr("MySql.OperationFailed"), usersResult.Error), false);
+                return;
+            }
+            var mapResult = await mapTask;
+            var map = mapResult.Ok ? mapResult.Map : new Dictionary<string, HashSet<string>>();
 
-        _listPanel.Children.Clear();
-        if (rows.Count == 0)
-        {
-            _emptyText.Visibility = Visibility.Visible;
-            return;
+            var rows = new List<UserRowData>();
+            foreach (var user in usersResult.Users)
+            {
+                string dbText;
+                if (user.IsSuperuser) dbText = LocalizationService.Tr("MySql.Users.AllDatabases");
+                else if (map.TryGetValue(user.User, out var set) && set.Count > 0)
+                    dbText = string.Join("、", set.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                else dbText = LocalizationService.Tr("MySql.Users.NoDatabaseAccess");
+
+                rows.Add(new UserRowData
+                {
+                    Info = user,
+                    PasswordText = _service.GetStoredUserPassword(_installed.InstallPath, user.User) ?? PasswordMask,
+                    DatabaseAccessText = dbText
+                });
+            }
+
+            _listPanel.Children.Clear();
+            if (rows.Count == 0)
+            {
+                _emptyText.Visibility = Visibility.Visible;
+                return;
+            }
+            _emptyText.Visibility = Visibility.Collapsed;
+            foreach (var row in rows) _listPanel.Children.Add(BuildRow(row));
         }
-        _emptyText.Visibility = Visibility.Collapsed;
-        foreach (var row in rows) _listPanel.Children.Add(BuildRow(row));
+        finally
+        {
+            HideLoading();
+        }
     }
 
     private UIElement BuildRow(UserRowData data)
@@ -848,7 +895,18 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
     private async Task ShowAddUserDialogAsync()
     {
         if (!_running || _busy || _dialogOpen) return;
-        var databases = await LoadDatabaseNamesAsync();
+
+        // 弹窗打开前要先读取数据库列表，期间显示遮罩，避免点了按钮没有反应
+        List<string> databases;
+        ShowLoading();
+        try
+        {
+            databases = await LoadDatabaseNamesAsync();
+        }
+        finally
+        {
+            HideLoading();
+        }
         var dbChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
 
         var userBox = new TextBox { PlaceholderText = LocalizationService.Tr("MySql.Users.UsernamePlaceholder") };
@@ -1102,7 +1160,17 @@ public sealed class PostgreSqlUsersWindow : ToolWindowBase
             return;
         }
 
-        var mapResult = await _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
+        // 弹窗打开前要先读取访问映射，期间显示遮罩，避免点了菜单没有反应
+        (bool Ok, Dictionary<string, HashSet<string>> Map, string Error) mapResult;
+        ShowLoading();
+        try
+        {
+            mapResult = await _service.GetUserDatabaseAccessMapAsync(_installed.InstallPath);
+        }
+        finally
+        {
+            HideLoading();
+        }
         if (!mapResult.Ok)
         {
             MySqlWindowHelpers.SetStatus(_status,

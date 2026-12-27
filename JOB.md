@@ -589,3 +589,33 @@
 - Debug 构建 0 警告 0 错误。
 - **踩坑/验证**：`ckey.run` 按 User-Agent 分发脚本，PowerShell 5.1 `Invoke-WebRequest` 默认 UA 会跳转到 `/win` 返回 Windows 版脚本（含 `WindowsPrincipal` 提权检测）；无窗口子进程下 `Clear-Host`、`[Console]::ForegroundColor`、`[Console]::Write("`r"...")` 均可用；正则补丁验证命中 1 次 `Start-Process "https://ckey.run"` 并成功替换。
 - **版本与日志**：版本号更新为 1.0.5（`DaenEnv.csproj` / `AppInfoService.Version` / `app.manifest`），新增 `updateLog/1.0.5_zh_cn.md`、`updateLog/1.0.5_en_us.md`。
+
+## 最新变更（第二十八轮：MySQL 连接慢修复、管理窗口去 N+1、子窗口加载遮罩）
+
+### 修复：MySQL 8.4 / 5.7 “数据库管理 / 用户管理 / Navicat 连接都很慢”，9.7 却很快
+- **实测根因**（用户机器，直接计时 `mysql.exe`）：
+  - 5.7.44（`bind-address=127.0.0.1`）：默认 host（localhost）连接 **~2100 ms**，`--host=127.0.0.1` 仅 50 ms，`--host=::1` 约 2 s 后失败；
+  - 9.7.4.1（`bind-address=127.0.0.1,::1`）：三种方式都是 50 ms；
+  - 结论：mysql 客户端（Navicat 同理）连 `localhost` 时**优先尝试 IPv6 的 `::1`**；服务端只监听 IPv4 时要等 `::1` 失败再回退。正常机器这一步瞬间完成，但该机器上回环“连接被拒绝”要 ~2 s 才返回（空跑 `TcpClient` 同样 2 s，属于系统/安全软件层面，非本软件可控），每次连接白白多等 2 s；软件每条 SQL 都启动一次 `mysql.exe` 连一次，用户管理又是 N+1 查询，于是“几秒才出列表”。
+  - 已排除：DNS 反解（`host_cache` 为空，回环名本地瞬间解析）；`skip-name-resolve` **不能用**（实测开启后 `root@localhost` 直接 1130/1045 拒绝登录，mysqladmin shutdown 也连不上）。
+- **修复 1（对所有已装版本立即生效）**：`MySqlService.RunMySqlClientAsync` 统一启动 mysql / mysqladmin，显式传 `--protocol=TCP --host=<地址>`；`ResolveClientHost(installPath)` 按 my.ini 的 `bind-address` 选服务端真正监听的地址（含 127.0.0.1 / * / 0.0.0.0 / :: / localhost → 127.0.0.1；仅 ::1 → ::1；具体网卡 IP → 该 IP）；首选地址 `ERROR 2003` 时自动换另一个回环地址重试一次。`RunMySqlCommandAsync / QueryAsync / AdminAsync` 全部走该入口（连接超时常量化 10 s / 5 s）。
+- **修复 2（新装实例）**：`MySqlService.GetDefaultBindAddress(version)`，`BuildDefaultConfig` 生成的 my.ini 在 8.0.13+ 默认 `bind-address=127.0.0.1,::1`（5.7 仍 `127.0.0.1`），让 Navicat 等用 `localhost` 的客户端也能直接命中；生成前用临时 socket 探测 `::1` 能否绑定（`IsIpv6LoopbackBindable`），机器整体禁用 IPv6 时只写 `127.0.0.1`，避免 mysqld 绑定失败。已安装实例的 my.ini 不改动（可在“常用配置”勾选“同时支持 IPv6”）。
+- **修复 3（去 N+1）**：新增 `MySqlService.GetAllUserGrantsAsync`，一条 SQL（`information_schema.USER_PRIVILEGES` + `SCHEMA_PRIVILEGES` UNION ALL）读取全部账号的 `HasGlobal` / `Databases`，键为 `MySqlService.UserMetaKey(user, host)`（已改为 public）；USAGE 行占位保证每个账号都有条目。用户管理、数据库管理、“分配用户”弹窗改用它，并与用户列表 / 数据库列表 **并发**（`Task.WhenAll`）；`GetUserGrantsAsync`（SHOW GRANTS）仍用于单用户弹窗与授权修改。
+- **实测**（临时控制台 harness 直接调用编译出的 `MySqlService`，真实启停 5.7.44 / 9.7.4.1）：用户列表 + 全部授权并发读取 5.7.44 ≈ 155 ms、9.7.4.1 ≈ 120 ms；批量结果与逐用户 `SHOW GRANTS` 全部一致（含无权限账号、`mysql.sys` 等系统账号）；`StartAsync` / `StopAsync`（mysqladmin 走新 host）正常，测完实例均已停止、配置未改动。Debug 构建 0 警告 0 错误。
+
+### 新增：工具子窗口“加载中”遮罩（`Views/ToolWindowBase.cs`）
+- 基类内置遮罩层（覆盖内容区域、阻挡点击）：半透明蒙版 `SolidBackgroundFillColorBaseBrush`（不透明度 0.55）+ 居中卡片（`CardBackgroundFillColorDefaultBrush` / `CardStrokeColorDefaultBrush`，取不到时回退）+ `ProgressRing` + “加载中...”（`Common.Loading`，中英同步新增）。
+- 子类调用 `ShowLoading(string? text)` / `HideLoading()`（可嵌套，计数到 0 才隐藏）；**延迟 150 ms 显示**（`DispatcherQueueTimer`），操作在此之前完成则不出现，避免闪烁；显示时 150 ms 淡入（Storyboard），隐藏时关闭旋转圈动画；窗口 Closed 时停止定时器。
+- 接入：MySQL / PostgreSQL 的数据库管理、用户管理窗口 `ReloadAsync`；MySQL 的“分配用户 / 添加用户 / 修改数据库权限”弹窗、PostgreSQL 的“分配用户 / 添加用户 / 修改数据库权限”弹窗在**弹窗打开前的数据读取**期间也显示遮罩；PostgreSQL 两个窗口的多条 psql 查询同样改为并发。
+
+## 踩过的坑（第二十八轮补充）
+- **localhost 不是 127.0.0.1**：Windows 上 MySQL 客户端对 `localhost` 先试 `::1`，服务端只监听 IPv4 时每次连接都要先失败一次；写死 `--host`（PostgreSQL 的 psql 早就传了 `-h 127.0.0.1`，MySQL 这边之前漏了）才是稳的。
+- **别用 `--skip-name-resolve` 修这个问题**：开启后服务端按 IP 匹配账号，`'root'@'localhost'` 无法登录，软件所有管理功能与 `mysqladmin shutdown` 都会失败。
+- **information_schema 批量授权口径**：`USER_PRIVILEGES` 对没有全局权限的账号只有一行 `USAGE`，过滤掉后该账号在结果里没有条目，需要用 USAGE 行占位才是“每个账号都有条目”。
+- **在普通控制台里调用 DaenEnv.dll**：程序集带 Windows App SDK 自动初始化器，直接反射/引用调用会报找不到 `Microsoft.WindowsAppRuntime.dll`；把 Debug 输出目录里的运行时 DLL 复制到 harness 输出目录即可。
+- **Git Bash 里不要用 `python - <<EOF` 传脚本**：会卡住不返回；临时脚本写文件后再执行。
+
+## 最新变更（版本 1.0.6）
+- 版本号更新为 1.0.6：`DaenEnv/DaenEnv.csproj`（Version 1.0.6 / ApplicationVersion 1.0.6.0）、`Services/ThemeService.cs` `AppInfoService.Version = "1.0.6"`、`app.manifest` 1.0.6.0。
+- 新增更新日志：`updateLog/1.0.6_zh_cn.md`、`updateLog/1.0.6_en_us.md`（MySQL 管理窗口加载慢修复、授权批量读取、新装实例默认双栈监听、子窗口加载遮罩）。
+- 中英语言包各 1470 键，完全一致；Debug 构建 0 警告 0 错误。
